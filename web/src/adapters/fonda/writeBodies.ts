@@ -66,7 +66,7 @@ export type PoleUpdate = { ok: true; body: Rec } | { ok: false; reason: string }
  * mỗi bộ gắn thêm `uid`, `lampPosition`; lcu thêm `linkMode: 2`; lamp thêm `checkNum`, `lampPosition`; `solarDevice` rỗng → 1 phần tử mẫu.
  * Chỉ dựng cho cột mà MỌI bộ gắn đều có LCU (cột có đèn rời không LCU chưa bắt được payload → từ chối thay vì đoán).
  */
-export function poleUpdateBody(raw: Rec, patch: { deviceName?: string; deviceCode?: string }, add: GroupInput[] = [], projectId = '', removeIdx: number[] = []): PoleUpdate {
+export function poleUpdateBody(raw: Rec, patch: { deviceName?: string; deviceCode?: string; lat?: string; lng?: string; deviceModelId?: string }, add: GroupInput[] = [], projectId = '', removeIdx: number[] = []): PoleUpdate {
   if (!raw.deviceId) return { ok: false, reason: 'Thiếu deviceId của cột' };
   const groups = arr(raw.attributeDevice);
   const bad = add.map((g, i) => groupError(g, `Bộ mới #${i + 1}`)).find(Boolean) ?? groupsError(add, groups.map(g => String(obj(g.lcu).uid ?? '')));
@@ -87,6 +87,12 @@ export function poleUpdateBody(raw: Rec, patch: { deviceName?: string; deviceCod
   const body: Rec = { ...raw, attributeDevice, solarDevice };
   if (patch.deviceName !== undefined) body.deviceName = patch.deviceName;
   if (patch.deviceCode !== undefined) body.deviceCode = patch.deviceCode;
+  if (patch.lat !== undefined || patch.lng !== undefined) {
+    const la = Number(patch.lat), ln = Number(patch.lng);
+    if (!Number.isFinite(la) || !Number.isFinite(ln) || Math.abs(la) > 90 || Math.abs(ln) > 180 || (la === 0 && ln === 0)) return { ok: false, reason: 'Toạ độ không hợp lệ' };
+    body.lat = String(patch.lat).trim(); body.lng = String(patch.lng).trim();
+  }
+  if (patch.deviceModelId) body.deviceModelId = patch.deviceModelId;
   return { ok: true, body };
 }
 

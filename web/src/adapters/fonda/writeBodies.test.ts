@@ -190,3 +190,12 @@ describe('xoá LCU kèm đèn + cấp điện — khớp capture 2026-11-25', ()
     expect(supplyLinkBody(['p'], 6, 'RTU').deviceTypeValue).toBe(6);
   });
 });
+
+describe('poleUpdateBody vị trí / model', () => {
+  const raw = { deviceId: 'p1', deviceName: 'A', attributeDevice: [], solarDevice: [] };
+  it('đổi vị trí và model', () => {
+    const r = poleUpdateBody(raw, { lat: '21.1', lng: '105.2', deviceModelId: 'm2' });
+    expect(r.ok && r.body.lat).toBe('21.1'); expect(r.ok && r.body.deviceModelId).toBe('m2');
+  });
+  it('từ chối toạ độ sai', () => { expect(poleUpdateBody(raw, { lat: '999', lng: '1' }).ok).toBe(false); });
+});

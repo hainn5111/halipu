@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { listDeviceTypes, listDevices, listModels, poleLinks, poleRelatedCount, previewPoleUpdate, projectIds, sendPoleDelete, sendPoleUpdate } from '../../adapters/fonda';
+import { loadPoleCatalog, listDeviceTypes, listDevices, listModels, poleLinks, poleRelatedCount, previewPoleUpdate, projectIds, sendPoleDelete, sendPoleUpdate } from '../../adapters/fonda';
 import { channelRows, lcuSlotCount } from '../../adapters/fonda/mappers';
 import { poleIdsBody } from '../../adapters/fonda/writeBodies';
 import { WRITE_ENABLED } from '../../core/flags';
+import MapPicker from '../common/MapPicker';
 import ConfirmWrite from '../common/ConfirmWrite';
 // Form thêm điểm sáng chỉ nạp khi bật ghi: bản main không chứa mã này (hằng số WRITE_ENABLED được gập lúc build).
 const PoleCreate = WRITE_ENABLED ? lazy(() => import('./PoleCreate')) : null;
@@ -47,7 +48,8 @@ export default function Poles() {
   const [err, setErr] = useState(''), [linkErr, setLinkErr] = useState('');
 
   const [reload, setReload] = useState(0);
-  const [edit, setEdit] = useState({ name: '', code: '' });
+  const [edit, setEdit] = useState({ name: '', code: '', lat: '', lng: '', model: '' });
+  const [poleModels, setPoleModels] = useState<Array<{ id: string; name: string }>>([]);
   const [confirm, setConfirm] = useState<null | { title: string; summary: string; method: string; path: string; body: unknown; danger?: boolean; run: () => Promise<void> }>(null);
   const [writeMsg, setWriteMsg] = useState(''), [listMsg, setListMsg] = useState('');
   const [adding, setAdding] = useState(false), [addingGroups, setAddingGroups] = useState(false);
@@ -72,20 +74,29 @@ export default function Poles() {
   const modelSlots = useMemo(() => (id: string) => models.get(id)?.slots, [models]);
   useEffect(() => {
     if (!sel) { setLinks(null); return; }
-    setEdit({ name: sel.name, code: sel.code }); setWriteMsg(''); setListMsg('');
+    setEdit({ name: sel.name, code: sel.code, lat: sel.lat !== undefined ? String(sel.lat) : '', lng: sel.lng !== undefined ? String(sel.lng) : '', model: String(sel.raw.deviceModelId ?? '') }); setWriteMsg(''); setListMsg('');
     let live = true;
     setLinkBusy(true); setLinkErr(''); setLinks(null);
     poleLinks(sel.pid, sel.id, modelName, modelSlots).then(r => { if (live) setLinks(r); }).catch(e => { if (live) setLinkErr((e as Error).message); }).finally(() => { if (live) setLinkBusy(false); });
     return () => { live = false; };
   }, [sel, modelName, modelSlots]);
 
+  useEffect(() => {
+    if (!WRITE_ENABLED || !sel) return;
+    let live = true;
+    loadPoleCatalog(sel.pid).then(c => { if (live) setPoleModels(c.poleModels); }).catch(() => { if (live) setPoleModels([]); });
+    return () => { live = false; };
+  }, [sel]);
+  const geoChanged = !!sel && (edit.lat !== (sel.lat !== undefined ? String(sel.lat) : '') || edit.lng !== (sel.lng !== undefined ? String(sel.lng) : ''));
+  const modelChanged = !!sel && !!edit.model && edit.model !== (String(sel.raw.deviceModelId ?? ''));
+
   async function askUpdate() {
     if (!sel) return;
     setWriteMsg('');
     try {
-      const r = await previewPoleUpdate(sel.pid, sel.id, { deviceName: edit.name.trim(), deviceCode: edit.code.trim() });
+      const r = await previewPoleUpdate(sel.pid, sel.id, { deviceName: edit.name.trim(), deviceCode: edit.code.trim(), ...(geoChanged ? { lat: edit.lat, lng: edit.lng } : {}), ...(modelChanged ? { deviceModelId: edit.model } : {}) });
       if (!r.ok) { setWriteMsg(r.reason); return; }
-      setConfirm({ title: `Sửa điểm sáng "${sel.name}"`, summary: `Tên: "${edit.name.trim()}" · Mã: "${edit.code.trim()}". Các LCU/đèn đang gắn được gửi lại nguyên vẹn.`, method: 'PUT', path: 'poleActor/update', body: r.body, run: async () => { await sendPoleUpdate(sel.pid, r.body); } });
+      setConfirm({ title: `Sửa điểm sáng "${sel.name}"`, summary: `Tên: "${edit.name.trim()}" · Mã: "${edit.code.trim()}"${geoChanged ? ` · Vị trí: ${edit.lat}, ${edit.lng}` : ''}${modelChanged ? ` · Model cột: ${poleModels.find(m => m.id === edit.model)?.name ?? edit.model}` : ''}. Các LCU/đèn đang gắn được gửi lại nguyên vẹn.`, method: 'PUT', path: 'poleActor/update', body: r.body, run: async () => { await sendPoleUpdate(sel.pid, r.body); } });
     } catch (e) { setWriteMsg((e as Error).message); }
   }
   async function askRemoveGroup(i: number) {
@@ -162,8 +173,19 @@ export default function Poles() {
             <h3>Sửa điểm sáng (ghi thật · chỉ bản preview)</h3>
             <label className="sub" style={{ display: 'block' }}>Tên</label><input style={{ width: '100%' }} value={edit.name} onChange={e => setEdit(v => ({ ...v, name: e.target.value }))} />
             <label className="sub" style={{ display: 'block', marginTop: 8 }}>Mã</label><input style={{ width: '100%' }} value={edit.code} onChange={e => setEdit(v => ({ ...v, code: e.target.value }))} />
+            <label className="sub" style={{ display: 'block', marginTop: 8 }}>Model cột</label>
+            <select style={{ width: '100%' }} value={edit.model} onChange={e => setEdit(v => ({ ...v, model: e.target.value }))}>
+              {!poleModels.some(m => m.id === edit.model) && <option value={edit.model}>{sel.model || '(chưa rõ)'}</option>}
+              {poleModels.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+            <label className="sub" style={{ display: 'block', marginTop: 8 }}>Vị trí (bấm lên bản đồ hoặc kéo ghim)</label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input style={{ flex: 1 }} placeholder="Vĩ độ" value={edit.lat} onChange={e => setEdit(v => ({ ...v, lat: e.target.value }))} />
+              <input style={{ flex: 1 }} placeholder="Kinh độ" value={edit.lng} onChange={e => setEdit(v => ({ ...v, lng: e.target.value }))} />
+            </div>
+            <MapPicker key={sel.id} lat={edit.lat} lng={edit.lng} onPick={(la, ln) => setEdit(v => ({ ...v, lat: la, lng: ln }))} />
             <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-              <button disabled={!links || !edit.name.trim() || (edit.name === sel.name && edit.code === sel.code)} onClick={() => void askUpdate()}>Lưu thay đổi…</button>
+              <button disabled={!links || !edit.name.trim() || (edit.name === sel.name && edit.code === sel.code && !geoChanged && !modelChanged)} onClick={() => void askUpdate()}>Lưu thay đổi…</button>
             </div>
             {writeMsg && <div className="err" style={{ marginTop: 8 }}>{writeMsg}</div>}
           </>)}
