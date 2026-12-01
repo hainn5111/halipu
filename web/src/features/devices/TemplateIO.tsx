@@ -4,16 +4,17 @@ import type { PoleType } from '../../adapters/fonda/mappers';
 import type { DeviceModel, DeviceType } from '../../core/types';
 import { checks } from './ModelWrite';
 import { buildExport, parseTemplateFile, planImport, type PlanRow } from './templateFile';
+import { parseTemplateCsv, toCsv } from './templateCsv';
 
 // Xuất / nhập template ra file JSON riêng (Fonda không có chức năng này cho template). Nhập: xem trước từng dòng, tick xác nhận, gửi lần lượt từng `deviceModel/saveNew`.
-const save = (name: string, text: string) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+const save = (name: string, text: string, mime = 'application/json') => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 
 export default function TemplateIO({ pid, types, models, poleTypes, onChanged }: { pid: string; types: DeviceType[]; models: DeviceModel[]; poleTypes: PoleType[]; onChanged: () => void }) {
   const file = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [rows, setRows] = useState<PlanRow[] | null>(null);
   const [ok, setOk] = useState(false), [res, setRes] = useState<Record<number, string>>({}), [done, setDone] = useState(false);
 
-  async function doExport() {
+  async function doExport(csv = false) {
     setBusy(true); setMsg('');
     try {
       const items: Array<{ model: DeviceModel; type?: DeviceType; proto?: ModelProto }> = [];
@@ -23,7 +24,8 @@ export default function TemplateIO({ pid, types, models, poleTypes, onChanged }:
         for (const m of ms) items.push({ model: m, type: t, proto: protos.get(m.id) });
       }
       const f = buildExport(items, poleTypes);
-      save(`templates-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(f, null, 2));
+      const day = new Date().toISOString().slice(0, 10);
+      if (csv) save(`templates-${day}.csv`, toCsv(f), 'text/csv;charset=utf-8'); else save(`templates-${day}.json`, JSON.stringify(f, null, 2));
       setMsg(`Đã xuất ${f.templates.length} template (bỏ model dựng sẵn của hệ thống).`);
     } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
   }
@@ -31,7 +33,7 @@ export default function TemplateIO({ pid, types, models, poleTypes, onChanged }:
   async function onFile(f?: File) {
     if (!f) return; setMsg(''); setBusy(true); setRes({}); setDone(false); setOk(false);
     try {
-      const p = parseTemplateFile(await f.text()); if (!p.ok) { setMsg(p.reason); return; }
+      const txt = await f.text(), p = /\.csv$/i.test(f.name) ? parseTemplateCsv(txt) : parseTemplateFile(txt); if (!p.ok) { setMsg(p.reason); return; }
       const protos = new Map<string, ModelProto[]>();
       for (const v of new Set(p.templates.map(t => t.type.value))) {
         const t = types.find(x => x.value === v); if (!t) continue;
@@ -64,8 +66,9 @@ export default function TemplateIO({ pid, types, models, poleTypes, onChanged }:
 
   return (<>
     <button className="b" style={{ marginLeft: 8 }} disabled={busy || !pid} onClick={() => void doExport()}>⬇ Xuất JSON</button>
-    <button className="b" style={{ marginLeft: 8 }} disabled={busy || !pid} onClick={() => file.current?.click()}>⬆ Nhập JSON…</button>
-    <input ref={file} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={e => void onFile(e.target.files?.[0])} />
+    <button className="b" style={{ marginLeft: 8 }} disabled={busy || !pid} title="Mở được bằng Excel: mỗi dòng một template, mỗi thông số một cột" onClick={() => void doExport(true)}>⬇ Xuất CSV (Excel)</button>
+    <button className="b" style={{ marginLeft: 8 }} disabled={busy || !pid} onClick={() => file.current?.click()}>⬆ Nhập JSON / CSV…</button>
+    <input ref={file} type="file" accept=".json,.csv,application/json,text/csv" style={{ display: 'none' }} onChange={e => void onFile(e.target.files?.[0])} />
     {msg && <div className="err" style={{ marginTop: 8 }}>{msg}</div>}
     {rows && <div style={{ position: 'fixed', inset: 0, background: '#000a', zIndex: 3000, display: 'grid', placeItems: 'center', padding: 16 }}>
       <div style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 12, padding: 20, width: 720, maxWidth: '100%', maxHeight: '90vh', overflow: 'auto' }}>
