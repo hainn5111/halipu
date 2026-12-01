@@ -23,7 +23,7 @@ function TemplateFields({ typeValue, cfg, setCfg, ctx, proto, setProto, locked =
   const [fnOpts, setFnOpts] = useState<number[]>([]);
   useEffect(() => { let live = true; if (proto?.id && FUNCTION_TYPES.includes(typeValue)) void protocolFunctions(ctx.pid, proto).then(f => { if (live) setFnOpts(f); }); else setFnOpts([]); return () => { live = false; }; }, [proto?.id, proto?.value, typeValue, ctx.pid]);
   let c: Record<string, unknown> | null = null; try { const v = JSON.parse(cfg); c = v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { c = null; }
-  if (!c) return <p className="sub">deviceConfig không phải JSON hợp lệ — sửa trong khung body ở bước xem trước.</p>;
+  if (!c) return <p className="sub">deviceConfig không phải JSON hợp lệ — sửa ở khung JSON (mục Thử nghiệm, bản preview).</p>;
   const set = (patch: Record<string, unknown>) => setCfg(JSON.stringify({ ...c, ...patch }, null, 2));
   const row = (label: string, el: JSX.Element) => <span key={label} style={{ display: 'contents' }}><span className="sub" style={{ margin: 0 }}>{label}</span>{el}</span>;
   const rows: JSX.Element[] = [];
@@ -121,7 +121,7 @@ export function ModelToolbar({ pid, type, models, sel, protos, ctx, onChanged }:
         <label className="sub" style={{ display: 'block', marginTop: 8 }}>Tên template</label><input style={{ width: '100%' }} value={name} onChange={e => setName(e.target.value)} />
         <label className="sub" style={{ display: 'block', marginTop: 8 }}>Ghi chú</label><input style={{ width: '100%' }} value={remark} onChange={e => setRemark(e.target.value)} />
         {type && <TemplateFields typeValue={typeValue} cfg={cfg} setCfg={setCfg} ctx={ctx} proto={baseProto} setProto={setProtoSel} />}
-        {PREVIEW_TOOLS && <details style={{ marginTop: 10 }}><summary className="sub" style={{ cursor: 'pointer' }}>Thử nghiệm (preview)</summary><label className="sub" style={{ display: 'block', marginTop: 6 }}><input type="checkbox" checked={skip} onChange={e => setSkip(e.target.checked)} /> {SKIP_LABEL}</label></details>}
+        {PREVIEW_TOOLS && <details style={{ marginTop: 10 }}><summary className="sub" style={{ cursor: 'pointer' }}>Thử nghiệm (preview)</summary><textarea value={cfg} onChange={e => setCfg(e.target.value)} placeholder="deviceConfig (JSON — sửa tay)" style={{ width: '100%', height: 220, fontFamily: 'monospace', fontSize: 12, marginTop: 6 }} /><label className="sub" style={{ display: 'block', marginTop: 6 }}><input type="checkbox" checked={skip} onChange={e => setSkip(e.target.checked)} /> {SKIP_LABEL}</label></details>}
         {msg && <div className="err" style={{ marginTop: 8, whiteSpace: 'pre-line' }}>{msg}</div>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}><button onClick={ask}>Xem trước & xác nhận…</button><button className="b" onClick={() => setOpen(false)}>Đóng</button></div>
       </div>
@@ -158,7 +158,7 @@ export function ModelEditor({ pid, model, type, proto: proto0, ctx, onChanged }:
     <label className="sub" style={{ display: 'block', marginTop: 8 }}>Ghi chú</label><input style={{ width: '100%' }} value={remark} disabled={builtIn} onChange={e => setRemark(e.target.value)} />
     {!builtIn && type && <TemplateFields typeValue={typeValue} cfg={cfg} setCfg={setCfg} ctx={ctx} proto={proto} setProto={setProtoSel} locked={skip ? [] : ['gatewayTypes', 'factoryId', 'kmFactory']} />}
     {!builtIn && !skip && <p className="sub" style={{ margin: '4px 0 0' }}>🔒 Như Fonda: khi sửa model đã tạo, ô loại gateway và Producer bị khoá{inUse ? ' (template đang được thiết bị dùng)' : inUse === false ? ' (template chưa được dùng)' : ''}.{PREVIEW_TOOLS ? ' Tick “bỏ qua kiểm tra” (mục Thử nghiệm) để mở khoá và thử.' : ''}</p>}
-    {PREVIEW_TOOLS && <details style={{ marginTop: 10 }}><summary className="sub" style={{ cursor: 'pointer' }}>Thử nghiệm (preview)</summary><label className="sub" style={{ display: 'block', marginTop: 6 }}><input type="checkbox" checked={skip} onChange={e => setSkip(e.target.checked)} /> {SKIP_LABEL}</label></details>}
+    {PREVIEW_TOOLS && <details style={{ marginTop: 10 }}><summary className="sub" style={{ cursor: 'pointer' }}>Thử nghiệm (preview)</summary><textarea value={cfg} disabled={builtIn} onChange={e => setCfg(e.target.value)} placeholder="deviceConfig (JSON — sửa tay)" style={{ width: '100%', height: 220, fontFamily: 'monospace', fontSize: 12, marginTop: 6 }} /><label className="sub" style={{ display: 'block', marginTop: 6 }}><input type="checkbox" checked={skip} onChange={e => setSkip(e.target.checked)} /> {SKIP_LABEL}</label></details>}
     <div style={{ marginTop: 10 }}><button disabled={!ready || builtIn} onClick={ask}>Lưu thay đổi…</button></div>
     {msg && <div className="err" style={{ marginTop: 8, whiteSpace: 'pre-line' }}>{msg}</div>}
     {op && <ConfirmWrite {...op} onConfirm={async b => { await op.run(b as Record<string, unknown>); }} onClose={changed => { setOp(null); if (changed) onChanged(); }} />}
