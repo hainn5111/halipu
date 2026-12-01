@@ -12,6 +12,7 @@ import { show } from '../common/show';
 // Thêm/sửa/xoá template: có ở mọi bản (tải khi cần). Phần thử nghiệm trong đó chỉ có ở bản preview.
 const Writes = lazy(() => import('./ModelWrite').then(m => ({ default: m.ModelEditor })));
 const Toolbar = lazy(() => import('./ModelWrite').then(m => ({ default: m.ModelToolbar })));
+const TemplateIO = lazy(() => import('./TemplateIO'));
 const PtWrites = lazy(() => import('./ModelWrite').then(m => ({ default: m.PoleTypeActions })));
 // Cache đọc 60 giây (chuyển qua lại giữa 3 tab không phải tải lại); xoá sau khi ghi.
 const memo = new Map<string, { t: number; p: Promise<unknown> }>();
@@ -121,7 +122,7 @@ function ModelsView({ mode }: { mode: Mode }) {
         <div style={{ display: mode === 'models' ? 'flex' : 'none', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
           {withModels.map(({ t, n }) => <button key={t.id} className={t.id === typeId ? '' : 'b'} onClick={() => { setTypeId(t.id); setSelId(null); }}>{t.name} ({n})</button>)}
         </div>
-        {typeId && typeId !== POLE_TYPES && typeId !== ARM_TYPES && <div style={{ marginBottom: 10 }}><Suspense fallback={null}><Toolbar pid={pid} type={curType} models={list} sel={sel} protos={protos} ctx={{ pid, dicts, poleTypes, protoOpts }} onChanged={() => { setSelId(null); setReload(n => n + 1); }} /></Suspense></div>}
+        {typeId && typeId !== POLE_TYPES && typeId !== ARM_TYPES && <div style={{ marginBottom: 10 }}><Suspense fallback={null}><Toolbar pid={pid} type={curType} models={list} sel={sel} protos={protos} ctx={{ pid, dicts, poleTypes, protoOpts }} onChanged={() => { setSelId(null); setReload(n => n + 1); }} /><TemplateIO pid={pid} types={types} models={models} poleTypes={poleTypes} onChanged={() => { setSelId(null); setReload(n => n + 1); }} /></Suspense></div>}
         {typeId === POLE_TYPES && (<>
           {ptErr && <div className="err">{ptErr}</div>}
           {<Suspense fallback={null}><PtWrites mode="add" shapes={shapes} pid={pid} onChanged={() => setReload(n => n + 1)} /></Suspense>}
