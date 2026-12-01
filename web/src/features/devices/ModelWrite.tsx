@@ -4,6 +4,7 @@ import { modelCloneBody, modelUpdateBody, sendModelCreate, sendModelDelete, send
 import { modelIdsBody, modelNameError, poleTypeError, type PoleTypeIn } from '../../adapters/fonda/writeBodies';
 import type { DictItem, PoleType } from '../../adapters/fonda/mappers';
 import type { DeviceModel, DeviceType } from '../../core/types';
+import { PREVIEW_TOOLS } from '../../core/flags';
 import ConfirmWrite from '../common/ConfirmWrite';
 import { configErrors } from './configRules';
 import { FONDA_DEFAULTS, initialConfig } from './templateDefaults';
@@ -67,7 +68,7 @@ function TemplateFields({ typeValue, cfg, setCfg, ctx, proto, setProto, locked =
   }
   // Trường Fonda TỰ SINH: bộ mặc định mà front-end Fonda luôn gửi kèm dù loại này không có ô tương ứng — hiện như ô nhập thường (sửa được), kèm chú thích
   const shown = new Set([...vis.map(f => f.key), ...enumFieldsOf(typeValue).map(f => f.key), 'poleTypeId']);
-  const extra = Object.keys(FONDA_DEFAULTS).filter(k => !shown.has(k) && k in c!);
+  const extra = PREVIEW_TOOLS ? Object.keys(FONDA_DEFAULTS).filter(k => !shown.has(k) && k in c!) : [];
   const extraRows = extra.map(k => {
     const cur = c![k] == null ? '' : String(c![k]);
     return row(k, <input style={{ width: '100%' }} value={cur} onChange={e => set({ [k]: e.target.value === '' ? (FONDA_DEFAULTS[k] === null ? null : '') : storeValue(e.target.value) })} />);
@@ -75,10 +76,10 @@ function TemplateFields({ typeValue, cfg, setCfg, ctx, proto, setProto, locked =
   if (!rows.length && !extraRows.length) return null;
   return (<>
     {rows.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '8px 10px', alignItems: 'center', marginTop: 8 }}>{rows}</div>}
-    {extraRows.length > 0 && (<div style={{ marginTop: 12, paddingTop: 8, borderTop: '1px dashed var(--line)' }}>
+    {PREVIEW_TOOLS && extraRows.length > 0 && (<details style={{ marginTop: 12 }}><summary className="sub" style={{ cursor: 'pointer' }}>Thử nghiệm (preview): trường tự sinh theo Fonda ({extraRows.length})</summary><div style={{ paddingTop: 8 }}>
       <p className="sub" style={{ margin: '0 0 6px' }}><b>Trường tự sinh theo front-end Fonda</b> — loại này không có ô riêng nhưng Fonda luôn gửi kèm bộ mặc định; điền sẵn giá trị mặc định của Fonda, vẫn sửa được.</p>
       <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 10px', alignItems: 'center' }}>{extraRows}</div>
-    </div>)}
+    </div></details>)}
   </>);
 }
 
@@ -120,7 +121,7 @@ export function ModelToolbar({ pid, type, models, sel, protos, ctx, onChanged }:
         <label className="sub" style={{ display: 'block', marginTop: 8 }}>Tên template</label><input style={{ width: '100%' }} value={name} onChange={e => setName(e.target.value)} />
         <label className="sub" style={{ display: 'block', marginTop: 8 }}>Ghi chú</label><input style={{ width: '100%' }} value={remark} onChange={e => setRemark(e.target.value)} />
         {type && <TemplateFields typeValue={typeValue} cfg={cfg} setCfg={setCfg} ctx={ctx} proto={baseProto} setProto={setProtoSel} />}
-        <label className="sub" style={{ display: 'block', marginTop: 10 }}><input type="checkbox" checked={skip} onChange={e => setSkip(e.target.checked)} /> {SKIP_LABEL}</label>
+        {PREVIEW_TOOLS && <details style={{ marginTop: 10 }}><summary className="sub" style={{ cursor: 'pointer' }}>Thử nghiệm (preview)</summary><label className="sub" style={{ display: 'block', marginTop: 6 }}><input type="checkbox" checked={skip} onChange={e => setSkip(e.target.checked)} /> {SKIP_LABEL}</label></details>}
         {msg && <div className="err" style={{ marginTop: 8, whiteSpace: 'pre-line' }}>{msg}</div>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}><button onClick={ask}>Xem trước & xác nhận…</button><button className="b" onClick={() => setOpen(false)}>Đóng</button></div>
       </div>
@@ -156,8 +157,8 @@ export function ModelEditor({ pid, model, type, proto: proto0, ctx, onChanged }:
     <label className="sub" style={{ display: 'block' }}>Tên template</label><input style={{ width: '100%' }} value={name} disabled={builtIn} onChange={e => setName(e.target.value)} />
     <label className="sub" style={{ display: 'block', marginTop: 8 }}>Ghi chú</label><input style={{ width: '100%' }} value={remark} disabled={builtIn} onChange={e => setRemark(e.target.value)} />
     {!builtIn && type && <TemplateFields typeValue={typeValue} cfg={cfg} setCfg={setCfg} ctx={ctx} proto={proto} setProto={setProtoSel} locked={skip ? [] : ['gatewayTypes', 'factoryId', 'kmFactory']} />}
-    {!builtIn && !skip && <p className="sub" style={{ margin: '4px 0 0' }}>🔒 Như Fonda: khi sửa model đã tạo, ô loại gateway và Producer bị khoá{inUse ? ' (template đang được thiết bị dùng)' : inUse === false ? ' (template chưa được dùng)' : ''}. Tick “bỏ qua kiểm tra” bên dưới để mở khoá và thử.</p>}
-    <label className="sub" style={{ display: 'block', marginTop: 10 }}><input type="checkbox" checked={skip} onChange={e => setSkip(e.target.checked)} /> {SKIP_LABEL}</label>
+    {!builtIn && !skip && <p className="sub" style={{ margin: '4px 0 0' }}>🔒 Như Fonda: khi sửa model đã tạo, ô loại gateway và Producer bị khoá{inUse ? ' (template đang được thiết bị dùng)' : inUse === false ? ' (template chưa được dùng)' : ''}.{PREVIEW_TOOLS ? ' Tick “bỏ qua kiểm tra” (mục Thử nghiệm) để mở khoá và thử.' : ''}</p>}
+    {PREVIEW_TOOLS && <details style={{ marginTop: 10 }}><summary className="sub" style={{ cursor: 'pointer' }}>Thử nghiệm (preview)</summary><label className="sub" style={{ display: 'block', marginTop: 6 }}><input type="checkbox" checked={skip} onChange={e => setSkip(e.target.checked)} /> {SKIP_LABEL}</label></details>}
     <div style={{ marginTop: 10 }}><button disabled={!ready || builtIn} onClick={ask}>Lưu thay đổi…</button></div>
     {msg && <div className="err" style={{ marginTop: 8, whiteSpace: 'pre-line' }}>{msg}</div>}
     {op && <ConfirmWrite {...op} onConfirm={async b => { await op.run(b as Record<string, unknown>); }} onClose={changed => { setOp(null); if (changed) onChanged(); }} />}

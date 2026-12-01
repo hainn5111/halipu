@@ -4,16 +4,15 @@ import { detailRows } from './templateView';
 import { dictKeysOfType, filterProtocols, poleShapeItems } from './enums';
 
 import { listDeviceTypes, listDictionary, listModels, listPoleTypes, listTypeProtocols, modelProtocols, projectIds, type ModelProto } from '../../adapters/fonda';
-import { WRITE_ENABLED } from '../../core/flags';
 import { configEntries, lcuSpec, type DictItem, type PoleType } from '../../adapters/fonda/mappers';
 import type { DeviceModel, DeviceType } from '../../core/types';
 import { show } from '../common/show';
 
 // Mẫu thiết bị (template deviceConfig) — chỉ ĐỌC. Model nhóm theo loại thiết bị; bấm model để xem cấu hình / thiết bị đính kèm.
-// Thêm/sửa/xoá chỉ nạp khi bật ghi: bản main không chứa mã này (WRITE_ENABLED được gập lúc build).
-const Writes = WRITE_ENABLED ? lazy(() => import('./ModelWrite').then(m => ({ default: m.ModelEditor }))) : null;
-const Toolbar = WRITE_ENABLED ? lazy(() => import('./ModelWrite').then(m => ({ default: m.ModelToolbar }))) : null;
-const PtWrites = WRITE_ENABLED ? lazy(() => import('./ModelWrite').then(m => ({ default: m.PoleTypeActions }))) : null;
+// Thêm/sửa/xoá template: có ở mọi bản (tải khi cần). Phần thử nghiệm trong đó chỉ có ở bản preview.
+const Writes = lazy(() => import('./ModelWrite').then(m => ({ default: m.ModelEditor })));
+const Toolbar = lazy(() => import('./ModelWrite').then(m => ({ default: m.ModelToolbar })));
+const PtWrites = lazy(() => import('./ModelWrite').then(m => ({ default: m.PoleTypeActions })));
 // Cache đọc 60 giây (chuyển qua lại giữa 3 tab không phải tải lại); xoá sau khi ghi.
 const memo = new Map<string, { t: number; p: Promise<unknown> }>();
 function memoCall<T>(key: string, fn: () => Promise<T>): Promise<T> {
@@ -40,7 +39,8 @@ function ModelsView({ mode }: { mode: Mode }) {
   const [armErr, setArmErr] = useState(''), [ptSel, setPtSel] = useState<string | null>(null);
   const [dicts, setDicts] = useState<Record<number, DictItem[]>>({});
   const [poleTypes, setPoleTypes] = useState<PoleType[]>([]), [ptErr, setPtErr] = useState('');
-  const [reload, setReload] = useState(0);
+  const [reload, setReload] = useState(0), [editing, setEditing] = useState(false);
+  useEffect(() => { setEditing(false); }, [selId, ptSel, typeId]);
 
   useEffect(() => {
     let live = true;
@@ -121,10 +121,10 @@ function ModelsView({ mode }: { mode: Mode }) {
         <div style={{ display: mode === 'models' ? 'flex' : 'none', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
           {withModels.map(({ t, n }) => <button key={t.id} className={t.id === typeId ? '' : 'b'} onClick={() => { setTypeId(t.id); setSelId(null); }}>{t.name} ({n})</button>)}
         </div>
-        {Toolbar && typeId && typeId !== POLE_TYPES && typeId !== ARM_TYPES && <div style={{ marginBottom: 10 }}><Suspense fallback={null}><Toolbar pid={pid} type={curType} models={list} sel={sel} protos={protos} ctx={{ pid, dicts, poleTypes, protoOpts }} onChanged={() => { setSelId(null); setReload(n => n + 1); }} /></Suspense></div>}
+        {typeId && typeId !== POLE_TYPES && typeId !== ARM_TYPES && <div style={{ marginBottom: 10 }}><Suspense fallback={null}><Toolbar pid={pid} type={curType} models={list} sel={sel} protos={protos} ctx={{ pid, dicts, poleTypes, protoOpts }} onChanged={() => { setSelId(null); setReload(n => n + 1); }} /></Suspense></div>}
         {typeId === POLE_TYPES && (<>
           {ptErr && <div className="err">{ptErr}</div>}
-          {PtWrites && <Suspense fallback={null}><PtWrites mode="add" shapes={shapes} pid={pid} onChanged={() => setReload(n => n + 1)} /></Suspense>}
+          {<Suspense fallback={null}><PtWrites mode="add" shapes={shapes} pid={pid} onChanged={() => setReload(n => n + 1)} /></Suspense>}
           <p className="sub">Model Lamp Pole tham chiếu loại cột qua <code>poleTypeId</code> trong <code>deviceConfig</code>.</p>
           <table><thead><tr><th>#</th><th>Tên loại cột</th><th>Giá trị</th><th>Kiểu/hình (loại hệ thống 1–8)</th><th>Hệ thống</th><th>Ghi chú</th><th>Mã</th><th>Số model cột dùng</th></tr></thead>
             <tbody>{poleTypes.map((p, i) => <tr key={p.id} className={'lrow' + (p.id === ptSel ? ' sel' : '')} onClick={() => setPtSel(p.id)}><td>{i + 1}</td><td><b>{p.name}</b></td><td>{p.value ?? '–'}</td><td>{shapes.find(x => x.value === show(p.value))?.name ?? '–'}</td><td>{p.systemConfig ? 'Hệ thống' : 'Dự án'}</td><td>{p.remark}</td><td>{p.id.slice(0, 8)}</td><td>{models.filter(m => show(m.config.poleTypeId ?? '') === p.id).length}</td></tr>)}</tbody></table>
@@ -152,13 +152,13 @@ function ModelsView({ mode }: { mode: Mode }) {
         return (
           <aside className="drawer">
             <button className="x" onClick={() => setPtSel(null)}>✕</button>
-            <h2>{pt.name}</h2>
+            <button className={editing ? '' : 'b'} style={{ float: 'right', marginRight: 28 }} onClick={() => setEditing(e => !e)}>{editing ? '👁 Xem' : '✎ Sửa'}</button><h2>{pt.name}</h2>
             <table className="kv"><tbody>
               <tr><td>poleTypeId</td><td>{pt.id}</td></tr><tr><td>poleTypeValue</td><td>{pt.value ?? '–'}</td></tr>
               <tr><td>systemConfig</td><td>{pt.systemConfig} {pt.systemConfig ? '(dựng sẵn của hệ thống)' : '(người dùng khai)'}</td></tr><tr><td>remark</td><td>{pt.remark || '–'}</td></tr>
             </tbody></table>
             <p className="sub"><code>poleTypeValue</code> là mã kiểu/hình cột có sẵn (8 giá trị của loại cột hệ thống): <b>{shapes.find(x => x.value === show(pt.value))?.name ?? 'không có trong bảng'}</b>. Hình ảnh tương ứng do giao diện Fonda gắn theo mã này (chỉ có 8 mã 1–8); API không trả địa chỉ hình.</p>
-            {PtWrites && <Suspense fallback={null}><PtWrites mode="edit" shapes={shapes} pid={pid} sel={pt} usedBy={used.length} onChanged={() => { setPtSel(null); setReload(n => n + 1); }} /></Suspense>}
+            {editing && <Suspense fallback={null}><PtWrites mode="edit" shapes={shapes} pid={pid} sel={pt} usedBy={used.length} onChanged={() => { setPtSel(null); setReload(n => n + 1); }} /></Suspense>}
             <h3>Model Lamp Pole dùng loại này ({used.length})</h3>
             {used.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{used.map(m => <li key={m.id}>{m.name}{m.config.poleArmType != null ? ` — tay đèn: ${arms.find(a => a.value === show(m.config.poleArmType))?.name ?? show(m.config.poleArmType)}` : ''}</li>)}</ul> : <p className="sub">Chưa có model nào.</p>}
           </aside>);
@@ -166,14 +166,14 @@ function ModelsView({ mode }: { mode: Mode }) {
       {typeId !== POLE_TYPES && sel && (
         <aside className="drawer">
           <button className="x" onClick={() => setSelId(null)}>✕</button>
-          <h2>{sel.name}</h2>
+          <button className={editing ? '' : 'b'} style={{ float: 'right', marginRight: 28 }} onClick={() => setEditing(e => !e)}>{editing ? '👁 Xem' : '✎ Sửa'}</button><h2>{sel.name}</h2>
           <h3>Thông tin template</h3>
           {sel.id && <p className="sub" style={{ margin: '0 0 6px' }}>{selType?.name ?? ''}{selProto?.remark ? ` · ${selProto.remark}` : ''}</p>}
-          {!detail.length && <p className="sub">Loại này chưa có ô riêng trong form.</p>}
-          <table className="kv"><tbody>
+          {!editing && !detail.length && <p className="sub">Loại này chưa có ô riêng trong form.</p>}
+          {!editing && <table className="kv"><tbody>
             {detail.map(r => <tr key={r.key}><td>{r.label}{r.required ? ' *' : ''}</td><td>{r.value}</td></tr>)}
-          </tbody></table>
-          {Writes && sel && <Suspense fallback={null}><Writes pid={pid} model={sel} type={selType} proto={selProto} ctx={{ pid, dicts, poleTypes, protoOpts }} onChanged={() => { setSelId(null); setReload(n => n + 1); }} /></Suspense>}
+          </tbody></table>}
+          {editing && sel && <Suspense fallback={null}><Writes pid={pid} model={sel} type={selType} proto={selProto} ctx={{ pid, dicts, poleTypes, protoOpts }} onChanged={() => { setSelId(null); setReload(n => n + 1); }} /></Suspense>}
         </aside>
       )}
     </div>

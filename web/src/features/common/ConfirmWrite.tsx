@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { PREVIEW_TOOLS } from '../../core/flags';
 
 // Hộp xác nhận cho thao tác GHI lên Fonda: mô tả, body sẽ gửi (xem trước), tick xác nhận, kết quả/lỗi.
 interface Props { title: string; summary: string; method: string; path: string; body: unknown; danger?: boolean; editable?: boolean; onConfirm: (body: unknown) => Promise<void>; onClose: (changed: boolean) => void }
 
-export default function ConfirmWrite({ title, summary, method, path, body, danger, editable, onConfirm, onClose }: Props) {
+export default function ConfirmWrite({ title, summary, method, path, body, danger, editable: editableProp, onConfirm, onClose }: Props) {
+  const editable = editableProp && PREVIEW_TOOLS;   // sửa JSON trực tiếp: chỉ bản preview
   const [text, setText] = useState(() => JSON.stringify(body, null, 2));
   let parsed: unknown = body, bad = '';
   if (editable) { try { parsed = JSON.parse(text); } catch (e) { bad = (e as Error).message; } }

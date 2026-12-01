@@ -177,7 +177,7 @@ export const sendPoleDelete = (projectId: string, poleId: string) => { assertWri
 export const previewModelClone = (projectId: string, base: { typeId: string; typeValue: number; config: Record<string, unknown> }, name: string) => modelCreateBody(base, name, projectId);
 /** Body nhân bản model LCU (xem trước). */
 export const previewLcuModelClone = (projectId: string, base: { typeId: string; config: Record<string, unknown>; protocol: ModelProto }, name: string, remark = '') => lcuModelCreateBody({ typeId: base.typeId, config: base.config, protocol: base.protocol }, name, projectId, remark);
-export const sendModelCreate = (projectId: string, body: Record<string, unknown>) => { assertWrite(); return call('POST', 'deviceModel/saveNew', { projectId, body }); };
+export const sendModelCreate = (projectId: string, body: Record<string, unknown>) => { return call('POST', 'deviceModel/saveNew', { projectId, body }); };
 
 // Thêm THIẾT BỊ từ model (payload bắt 2026-11-25): loại → API
 export const DEVICE_CREATE: Record<number, { kind: 'meter' | 'gateway' | 'rtu' | 'switch'; path: string }> = {
@@ -207,15 +207,15 @@ export const sendDeviceCreate = (projectId: string, typeValue: number, body: Rec
 // Template mọi loại + loại cột (payload bắt 2026-11-20, docs/15 §7)
 export { modelCloneBody, modelUpdateBody, modelIdsBody, poleTypeSaveBody, poleTypeUpdateBody, poleTypeIdsBody };
 export type { PoleTypeIn, ProtoIn };
-export const sendModelUpdate = (projectId: string, body: Record<string, unknown>) => { assertWrite(); return call('POST', 'deviceModel/updateNew', { projectId, body }); };
+export const sendModelUpdate = (projectId: string, body: Record<string, unknown>) => { return call('POST', 'deviceModel/updateNew', { projectId, body }); };
 /** Template có đang được thiết bị dùng không (POST deviceModel/useOrNo → data.result; Fonda dùng để khoá ô Producer). Lỗi → undefined. */
 export async function modelInUse(projectId: string, modelId: string): Promise<boolean | undefined> {
   try { const d = await call<{ result?: unknown }>('POST', 'deviceModel/useOrNo', { projectId, body: { deviceModelId: modelId } }); return d?.result === undefined ? undefined : !!d.result; } catch { return undefined; }
 }
-export const sendModelDelete = (projectId: string, ids: string[]) => { assertWrite(); return call('POST', 'deviceModel/delete', { projectId, body: modelIdsBody(ids) }); };
-export const sendPoleTypeSave = (projectId: string, body: Record<string, unknown>) => { assertWrite(); return call('POST', 'poleType/save', { projectId, body }); };
-export const sendPoleTypeUpdate = (projectId: string, body: Record<string, unknown>) => { assertWrite(); return call('POST', 'poleType/update', { projectId, body }); };
-export const sendPoleTypeDelete = (projectId: string, ids: string[]) => { assertWrite(); return call('POST', 'poleType/delete', { projectId, body: poleTypeIdsBody(ids) }); };
+export const sendModelDelete = (projectId: string, ids: string[]) => { return call('POST', 'deviceModel/delete', { projectId, body: modelIdsBody(ids) }); };
+export const sendPoleTypeSave = (projectId: string, body: Record<string, unknown>) => { return call('POST', 'poleType/save', { projectId, body }); };
+export const sendPoleTypeUpdate = (projectId: string, body: Record<string, unknown>) => { return call('POST', 'poleType/update', { projectId, body }); };
+export const sendPoleTypeDelete = (projectId: string, ids: string[]) => { return call('POST', 'poleType/delete', { projectId, body: poleTypeIdsBody(ids) }); };
 
 /** Giao thức chọn được của một loại thiết bị (POST deviceTypeController/queryProtocolByDeviceId — đã dò thật 2026-11-20); lỗi thì []. */
 export async function listTypeProtocols(projectId: string, typeId: string): Promise<ModelProto[]> {
