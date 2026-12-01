@@ -10,6 +10,7 @@ export const TYPE_ENUMS: Record<number, EnumField[]> = {
   4: [{ key: 'rtuType', label: 'Concentrator type', dict: 99 }],
   5: [{ key: 'lampTypes', label: 'Lamp type', dict: 3 }, { key: 'powerTypes', label: 'Power type', dict: 17 }, { key: 'powerProtocol', label: 'Power protocol', items: [{ value: '0', name: 'Không (nothing)' }, { value: '1', name: 'D4I' }] }   /* cứng trong giao diện Fonda: powerProtocolArr */ ],
   6: [{ key: 'poleArmType', label: 'Arm type', dict: 55 }],
+  8: [{ key: 'smartBoxType', label: 'Smart box type', dict: 100 }],
   14: [{ key: 'coverTypes', label: 'Cover type', dict: 103 }],
   32: [{ key: 'powerBoxType', label: 'Power box type', dict: 101 }],
   // Producer của Switch: danh sách CỨNG trong giao diện Fonda (kmFactoryArr = [{1,"XY"},{2,"KXHL"}] — quét front-end 2026-11-20), không có trên server.

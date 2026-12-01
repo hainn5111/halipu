@@ -169,12 +169,10 @@ function ModelsView({ mode }: { mode: Mode }) {
           <h2>{sel.name}</h2>
           <h3>Thông tin template</h3>
           {sel.id && <p className="sub" style={{ margin: '0 0 6px' }}>{selType?.name ?? ''}{selProto?.remark ? ` · ${selProto.remark}` : ''}</p>}
-          {!detail.length && <p className="sub">Loại này chưa có ô riêng trong form — xem JSON bên dưới.</p>}
+          {!detail.length && <p className="sub">Loại này chưa có ô riêng trong form.</p>}
           <table className="kv"><tbody>
             {detail.map(r => <tr key={r.key}><td>{r.label}{r.required ? ' *' : ''}</td><td>{r.value}</td></tr>)}
           </tbody></table>
-          <details style={{ margin: '10px 0' }}><summary className="sub" style={{ cursor: 'pointer' }}>Toàn bộ deviceConfig (JSON)</summary>
-            <pre style={{ fontSize: 11, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 320, overflow: 'auto' }}>{JSON.stringify(sel.config, null, 2)}</pre></details>
           {Writes && sel && <Suspense fallback={null}><Writes pid={pid} model={sel} type={selType} proto={selProto} ctx={{ pid, dicts, poleTypes, protoOpts }} onChanged={() => { setSelId(null); setReload(n => n + 1); }} /></Suspense>}
         </aside>
       )}

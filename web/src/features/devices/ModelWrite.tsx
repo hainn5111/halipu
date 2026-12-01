@@ -11,7 +11,7 @@ import { requiredErrors, visibleFields } from './templateSchema';
 import { allowedOptions, enumFieldsOf, enumOptions, fieldItems, FIXED_FUNCTIONS, FUNCTION_HINTS, FUNCTION_TYPES, storeValue } from './enums';
 
 // Thêm / sửa / xoá template (model) mọi loại và loại cột (PoleType) — GHI THẬT, chỉ bản preview. Payload: docs/15 §7 (bắt 2026-11-20). Luôn qua hộp xác nhận.
-type Op = { title: string; summary: string; method: string; path: string; body: unknown; danger?: boolean; run: () => Promise<unknown> };
+type Op = { title: string; summary: string; method: string; path: string; body: unknown; danger?: boolean; editable?: boolean; run: (b: Record<string, unknown>) => Promise<unknown> };
 const toProto = (p?: ModelProto) => (p ? { id: p.id, value: p.value, name: p.name, version: p.version } : undefined);
 
 export interface Ctx { pid: string; dicts: Record<number, DictItem[]>; poleTypes: PoleType[]; protoOpts: ModelProto[] }
@@ -22,7 +22,7 @@ function TemplateFields({ typeValue, cfg, setCfg, ctx, proto, setProto, locked =
   const [fnOpts, setFnOpts] = useState<number[]>([]);
   useEffect(() => { let live = true; if (proto?.id && FUNCTION_TYPES.includes(typeValue)) void protocolFunctions(ctx.pid, proto).then(f => { if (live) setFnOpts(f); }); else setFnOpts([]); return () => { live = false; }; }, [proto?.id, proto?.value, typeValue, ctx.pid]);
   let c: Record<string, unknown> | null = null; try { const v = JSON.parse(cfg); c = v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { c = null; }
-  if (!c) return <p className="sub">deviceConfig không phải JSON hợp lệ — sửa ở khung JSON bên dưới.</p>;
+  if (!c) return <p className="sub">deviceConfig không phải JSON hợp lệ — sửa trong khung body ở bước xem trước.</p>;
   const set = (patch: Record<string, unknown>) => setCfg(JSON.stringify({ ...c, ...patch }, null, 2));
   const row = (label: string, el: JSX.Element) => <span key={label} style={{ display: 'contents' }}><span className="sub" style={{ margin: 0 }}>{label}</span>{el}</span>;
   const rows: JSX.Element[] = [];
@@ -105,7 +105,7 @@ export function ModelToolbar({ pid, type, models, sel, protos, ctx, onChanged }:
     const c = parseCfg(cfg), e = modelNameError(name, c); if (e || !c || !type || !base) { setMsg(e ?? 'deviceConfig không hợp lệ'); return; }
     const ce = skip ? [] : checks(typeValue, name, c, baseProto, ctx); if (ce.length) { setMsg(ce.join('\n')); return; }
     const body = modelCloneBody({ typeId: type.id, typeValue, config: c, protocol: toProto(baseProto) }, name.trim(), pid, remark.trim());
-    setOp({ title: `Thêm template "${name.trim()}"`, summary: `Mẫu gốc "${base.name}" (loại ${type.name}). Server tự giữ lại các khoá deviceConfig thuộc loại này.`, method: 'POST', path: 'deviceModel/saveNew', body, run: () => sendModelCreate(pid, body) });
+    setOp({ title: `Thêm template "${name.trim()}"`, summary: `Mẫu gốc "${base.name}" (loại ${type.name}). Server tự giữ lại các khoá deviceConfig thuộc loại này.`, method: 'POST', path: 'deviceModel/saveNew', body, editable: true, run: b => sendModelCreate(pid, b) });
   }
   function askDelete() {
     if (!sel) return; setMsg('');
@@ -120,8 +120,6 @@ export function ModelToolbar({ pid, type, models, sel, protos, ctx, onChanged }:
         <label className="sub" style={{ display: 'block', marginTop: 8 }}>Tên template</label><input style={{ width: '100%' }} value={name} onChange={e => setName(e.target.value)} />
         <label className="sub" style={{ display: 'block', marginTop: 8 }}>Ghi chú</label><input style={{ width: '100%' }} value={remark} onChange={e => setRemark(e.target.value)} />
         {type && <TemplateFields typeValue={typeValue} cfg={cfg} setCfg={setCfg} ctx={ctx} proto={baseProto} setProto={setProtoSel} />}
-        <details style={{ marginTop: 8 }}><summary className="sub" style={{ cursor: 'pointer' }}>deviceConfig (JSON — sửa tay nếu cần)</summary>
-          <textarea value={cfg} onChange={e => setCfg(e.target.value)} style={{ width: '100%', height: 220, fontFamily: 'monospace', fontSize: 12 }} /></details>
         <label className="sub" style={{ display: 'block', marginTop: 10 }}><input type="checkbox" checked={skip} onChange={e => setSkip(e.target.checked)} /> {SKIP_LABEL}</label>
         {msg && <div className="err" style={{ marginTop: 8, whiteSpace: 'pre-line' }}>{msg}</div>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}><button onClick={ask}>Xem trước & xác nhận…</button><button className="b" onClick={() => setOpen(false)}>Đóng</button></div>
@@ -132,7 +130,7 @@ export function ModelToolbar({ pid, type, models, sel, protos, ctx, onChanged }:
     <button className="b" disabled={!sel || isBuiltIn(sel ? protos.get(sel.id) : undefined)} title={sel ? '' : 'Chọn một template trong danh sách'} onClick={askDelete}>Xoá template đã chọn…</button>
     {msg && !open && <div className="err" style={{ marginTop: 8 }}>{msg}</div>}
     {dlg}
-    {op && <ConfirmWrite {...op} onConfirm={async () => { await op.run(); }} onClose={changed => { setOp(null); if (changed) { setOpen(false); onChanged(); } }} />}
+    {op && <ConfirmWrite {...op} onConfirm={async b => { await op.run(b as Record<string, unknown>); }} onClose={changed => { setOp(null); if (changed) { setOpen(false); onChanged(); } }} />}
   </>);
 }
 
@@ -150,7 +148,7 @@ export function ModelEditor({ pid, model, type, proto: proto0, ctx, onChanged }:
     setMsg(''); const c = parseCfg(cfg), e = modelNameError(name, c); if (e || !c || !type) { setMsg(e ?? 'deviceConfig không hợp lệ'); return; }
     const ce = skip ? [] : checks(typeValue, name, c, proto, ctx); if (ce.length) { setMsg(ce.join('\n')); return; }
     const body = modelUpdateBody({ id: model.id, typeId: type.id, typeValue, typeName: type.name, name: name.trim(), remark: remark.trim(), config: c, protocol: toProto(proto) }, pid);
-    setOp({ title: `Sửa template "${model.name}"`, summary: 'Gửi lại toàn bộ model với phần đã sửa (tên, ghi chú, deviceConfig).', method: 'POST', path: 'deviceModel/updateNew', body, run: () => sendModelUpdate(pid, body) });
+    setOp({ title: `Sửa template "${model.name}"`, summary: 'Gửi lại toàn bộ model với phần đã sửa (tên, ghi chú, deviceConfig).', method: 'POST', path: 'deviceModel/updateNew', body, editable: true, run: b => sendModelUpdate(pid, b) });
   }
   return (<>
     <h3>Sửa template (ghi thật · chỉ bản preview)</h3>
@@ -159,12 +157,10 @@ export function ModelEditor({ pid, model, type, proto: proto0, ctx, onChanged }:
     <label className="sub" style={{ display: 'block', marginTop: 8 }}>Ghi chú</label><input style={{ width: '100%' }} value={remark} disabled={builtIn} onChange={e => setRemark(e.target.value)} />
     {!builtIn && type && <TemplateFields typeValue={typeValue} cfg={cfg} setCfg={setCfg} ctx={ctx} proto={proto} setProto={setProtoSel} locked={skip ? [] : ['gatewayTypes', 'factoryId', 'kmFactory']} />}
     {!builtIn && !skip && <p className="sub" style={{ margin: '4px 0 0' }}>🔒 Như Fonda: khi sửa model đã tạo, ô loại gateway và Producer bị khoá{inUse ? ' (template đang được thiết bị dùng)' : inUse === false ? ' (template chưa được dùng)' : ''}. Tick “bỏ qua kiểm tra” bên dưới để mở khoá và thử.</p>}
-    <details style={{ marginTop: 8 }}><summary className="sub" style={{ cursor: 'pointer' }}>deviceConfig (JSON — sửa tay nếu cần)</summary>
-      <textarea value={cfg} disabled={builtIn} onChange={e => setCfg(e.target.value)} style={{ width: '100%', height: 220, fontFamily: 'monospace', fontSize: 12 }} /></details>
     <label className="sub" style={{ display: 'block', marginTop: 10 }}><input type="checkbox" checked={skip} onChange={e => setSkip(e.target.checked)} /> {SKIP_LABEL}</label>
     <div style={{ marginTop: 10 }}><button disabled={!ready || builtIn} onClick={ask}>Lưu thay đổi…</button></div>
     {msg && <div className="err" style={{ marginTop: 8, whiteSpace: 'pre-line' }}>{msg}</div>}
-    {op && <ConfirmWrite {...op} onConfirm={async () => { await op.run(); }} onClose={changed => { setOp(null); if (changed) onChanged(); }} />}
+    {op && <ConfirmWrite {...op} onConfirm={async b => { await op.run(b as Record<string, unknown>); }} onClose={changed => { setOp(null); if (changed) onChanged(); }} />}
   </>);
 }
 
@@ -176,8 +172,8 @@ export function PoleTypeActions({ pid, sel, usedBy, onChanged, mode, shapes = []
   function start() { setMsg(''); setForm(mode === 'edit' && sel ? { name: sel.name, value: String(sel.value ?? ''), remark: sel.remark } : { name: '', value: '', remark: '' }); setOpen(true); }
   function ask() {
     const e = poleTypeError(form); if (e) { setMsg(e); return; }
-    if (mode === 'add') { const body = poleTypeSaveBody(form, pid); setOp({ title: `Thêm loại cột "${form.name.trim()}"`, summary: 'poleTypeValue là số thứ tự (không bắt buộc duy nhất — loại hệ thống dùng 1–8).', method: 'POST', path: 'poleType/save', body, run: () => sendPoleTypeSave(pid, body) }); }
-    else if (sel) { const body = poleTypeUpdateBody(sel.id, form, pid); setOp({ title: `Sửa loại cột "${sel.name}"`, summary: 'Gửi lại bản ghi với phần đã sửa.', method: 'POST', path: 'poleType/update', body, run: () => sendPoleTypeUpdate(pid, body) }); }
+    if (mode === 'add') { const body = poleTypeSaveBody(form, pid); setOp({ title: `Thêm loại cột "${form.name.trim()}"`, summary: 'poleTypeValue là số thứ tự (không bắt buộc duy nhất — loại hệ thống dùng 1–8).', method: 'POST', path: 'poleType/save', body, editable: true, run: b => sendPoleTypeSave(pid, b) }); }
+    else if (sel) { const body = poleTypeUpdateBody(sel.id, form, pid); setOp({ title: `Sửa loại cột "${sel.name}"`, summary: 'Gửi lại bản ghi với phần đã sửa.', method: 'POST', path: 'poleType/update', body, editable: true, run: b => sendPoleTypeUpdate(pid, b) }); }
   }
   function askDelete() {
     if (!sel) return; setMsg('');
@@ -208,6 +204,6 @@ export function PoleTypeActions({ pid, sel, usedBy, onChanged, mode, shapes = []
           {msg && !open && <div className="err" style={{ width: '100%' }}>{msg}</div>}
         </div>}
     {dlg}
-    {op && <ConfirmWrite {...op} onConfirm={async () => { await op.run(); }} onClose={changed => { setOp(null); if (changed) { setOpen(false); onChanged(); } }} />}
+    {op && <ConfirmWrite {...op} onConfirm={async b => { await op.run(b as Record<string, unknown>); }} onClose={changed => { setOp(null); if (changed) { setOpen(false); onChanged(); } }} />}
   </>);
 }
