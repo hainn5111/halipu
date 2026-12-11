@@ -314,10 +314,21 @@ export async function rtuChildren(projectId: string, rtu: { id: string; uid: str
     ['lcuActor/queryLcuOfRtuPage', { rtuId: rtu.id }],
     ['lcuActor/queryLcuOfRtuPage', { deviceId: rtu.id }],
   ];
+  const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+  const guarded = async <T,>(fn: () => Promise<T>): Promise<T> => {   // Fonda chặn gọi dồn ("Do not submit repeatedly", code -1): chờ rồi thử lại 1 lần
+    try { return await fn(); } catch (e) { if (!/submit repeatedly/i.test((e as Error).message)) throw e; await sleep(2500); return fn(); }
+  };
+  let first = true;
   for (const [path, extra] of cands) {
     const name = `${path} ${Object.keys(extra)[0]}`;
+    if (!first) await sleep(1500); first = false;   // giãn cách giữa các lệnh gọi
     try {
-      const rows = await fetchPages<Record<string, unknown>>(current => call('POST', path, { projectId, body: { projectId, current, size: 100, ...extra } }));
+      const rows: Record<string, unknown>[] = []; let cur = 1, pages = 1;   // tuần tự từng trang, không gọi song song
+      do {
+        const d = await guarded(() => call<{ records?: Array<Record<string, unknown>>; pages?: number }>('POST', path, { projectId, body: { projectId, current: cur, size: 100, ...extra } }));
+        rows.push(...(d?.records || [])); pages = d?.pages || 1; cur++;
+        if (cur <= pages) await sleep(1200);
+      } while (cur <= pages && cur < 50);
       apis.push({ name, n: rows.length });
       const items: DeviceItem[] = []; for (const r of rows) { const m = mapDeviceRow(r); if (m) items.push({ ...m, typeValue: m.typeValue < 0 ? 2 : m.typeValue }); }
       if (items.length && !groups.some(g => g.label === 'LCU' && g.items.length)) { const g = groups.find(x => x.label === 'LCU'); if (g) g.items = items; else groups.unshift({ label: 'LCU', items }); }
