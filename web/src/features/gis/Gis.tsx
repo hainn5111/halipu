@@ -8,6 +8,7 @@ import { applyFixedProjects, config, fixedSource } from '../../core/config';
 import { PREVIEW_TOOLS } from '../../core/flags';
 import { useLcus } from '../../core/store';
 import LcuPanel from '../lcu-panel/LcuPanel';
+import DevicePanel from './DevicePanel';
 import { loadMapDevices, type MapDevice } from './mapDevices';
 
 type Mode = 'device' | 'pole';
@@ -27,6 +28,7 @@ export default function Gis() {
   const [mode, setMode] = useState<Mode>('device');
   const [rtus, setRtus] = useState<MapDevice[]>([]), [poles, setPoles] = useState<MapDevice[]>([]);
   const [extraErr, setExtraErr] = useState('');
+  const [picked, setPicked] = useState<MapDevice | null>(null);
   const extra = useRef<L.LayerGroup | null>(null);
   const [pidText, setPidText] = useState(fixedSource ? config().projectId : '');
 
@@ -95,10 +97,13 @@ export default function Gis() {
     const list = mode === 'pole' ? poles : rtus, st = mode === 'pole' ? POLE_STYLE : RTU_STYLE, cv = L.canvas({ padding: 0.5 });
     for (const d of list) {
       const tip = `${mode === 'pole' ? 'Cột' : 'RTU'}: ${d.name || d.uid}${d.code ? ` (${d.code})` : ''}${d.model ? ` · ${d.model}` : ''}${d.address ? ` · ${d.address}` : ''}`;
-      L.circleMarker([d.lat, d.lng], { renderer: cv, fillOpacity: 0.95, ...st }).bindTooltip(tip).addTo(g);
+      L.circleMarker([d.lat, d.lng], { renderer: cv, fillOpacity: 0.95, ...st }).bindTooltip(tip).on('click', () => { select(null); setPicked(d); }).addTo(g);
     }
     if (mode === 'pole' && list.length) { m.fitBounds(list.map(d => [d.lat, d.lng] as L.LatLngTuple), { padding: [40, 40], maxZoom: 18 }); }
-  }, [mode, rtus, poles]);
+  }, [mode, rtus, poles, select]);
+
+  useEffect(() => { setPicked(null); }, [mode]);
+  useEffect(() => { if (selectedUid) setPicked(null); }, [selectedUid]);
 
   useEffect(() => {   // chọn LCU: viền đỏ; nếu đang nằm trong cụm thì phóng tới điểm (moveend sẽ vẽ điểm lẻ)
     markers.current.forEach((mk, uid) => { const on = uid === selectedUid; mk.setStyle(on ? SEL : BASE); mk.setRadius(on ? SEL.radius : BASE.radius); if (on) mk.bringToFront(); });
@@ -143,6 +148,7 @@ export default function Gis() {
         </div>}
       </div>
       {mode === 'device' && sel && <LcuPanel lcu={sel} onClose={() => select(null)} />}
+      {picked && <DevicePanel d={picked} kind={mode === 'pole' ? 'pole' : 'rtu'} onClose={() => setPicked(null)} />}
     </div>
   );
 }
