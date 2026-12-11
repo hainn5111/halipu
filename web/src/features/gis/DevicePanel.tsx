@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { listModels, poleLinks, rtuLcus } from '../../adapters/fonda';
 import type { DeviceItem, PoleLinks } from '../../core/types';
 import type { MapDevice, MapKind } from './mapDevices';
@@ -19,11 +19,14 @@ export default function DevicePanel({ d, kind, onClose, onPickLcu, onLcus }: { d
   const [links, setLinks] = useState<PoleLinks | null>(null);
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const [rawOpen, setRawOpen] = useState(false);
+  const lastTick = useRef(0);
+  const [tick, setTick] = useState(0);   // tăng khi bấm Làm mới → chạy lại effect, bỏ qua bộ nhớ đệm
   const [lcus, setLcus] = useState<DeviceItem[] | null>(null), [lcuErr, setLcuErr] = useState('');
 
   useEffect(() => {
     setLinks(null); setErr(''); setRawOpen(false); setLcus(null); setLcuErr(''); onLcus?.([]);
     const key = `${kind}:${d.pid}:${d.id}`;
+    if (tick > 0 && lastTick.current !== tick) { memo.delete(key); lastTick.current = tick; }
     if (kind === 'rtu') {
       const hit = fromMemo<DeviceItem[]>(key); if (hit) { setLcus(hit); onLcus?.(hit); return; }
       let live = true;
@@ -39,12 +42,13 @@ export default function DevicePanel({ d, kind, onClose, onPickLcu, onLcus }: { d
       if (live) setLinks(r);
     })().catch(e => { if (live) setErr((e as Error).message); }).finally(() => { if (live) setBusy(false); });
     return () => { live = false; };
-  }, [d.id, d.pid, kind]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [d.id, d.pid, kind, tick]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows: Array<[string, unknown]> = [['Loại', kind === 'pole' ? 'Cột đèn' : 'RTU'], ['Mã', d.code], ['Model', d.model], ['Trạng thái (mã thô)', d.status], ['Địa chỉ', d.address], ['Toạ độ', `${d.lat.toFixed(5)}, ${d.lng.toFixed(5)}`]];
   return (
     <aside className="drawer">
       <button className="x" onClick={onClose}>✕</button>
+      <button className="x" style={{ marginRight: 6 }} onClick={() => setTick(t => t + 1)} title="Bỏ bộ nhớ đệm và tải lại dữ liệu của mục này" disabled={busy || (kind === 'rtu' && !lcus && !lcuErr)}>↻ Làm mới</button>
       <h2>{d.name || d.uid || d.id}</h2>
       <h3>Thông tin</h3>
       <table className="kv"><tbody>{rows.map(([k, v]) => <tr key={k}><td>{k}</td><td>{show(v)}</td></tr>)}</tbody></table>
