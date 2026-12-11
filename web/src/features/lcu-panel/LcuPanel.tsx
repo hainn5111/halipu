@@ -93,16 +93,28 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
 
   // Ba lệnh HỎI tách riêng (như web gốc): Query Status / Query Data / Query Time. Đều gửi xuống đèn thật nên có hộp xác nhận;
   // server chỉ trả "đã nhận", kết quả về qua WebSocket vài giây sau và hiện ở mục Thông số vận hành.
+  // Query Status: có bản đo MỚI trong lịch sử (energy/getLcuDataTrend) → lấy Dim % của nó cập nhật thanh dim và báo xong.
+  async function checkTrend(sentAt: number, baseTs: number | null) {
+    try {
+      const r = (await trend(cur.current, 1))[0];
+      if (!r || !alive.current || (baseTs !== null && r.ts <= baseTs)) return;
+      if (r.dim !== undefined) setDim(Math.max(0, Math.min(100, Math.round(r.dim))));
+      setPend(p => { if (!p || p.sentAt !== sentAt) return p; setMsg({ text: `✔ ${QUERY_NAMES[p.kind]} xong: lịch sử đo có bản mới (${r.time}), dim ${r.dim ?? '–'}%.`, kind: 'good' }); return null; });
+    } catch { /* lần dò sau */ }
+  }
+
   async function ask(kind: LcuQuery) {
     if (!confirm(`Gửi lệnh THẬT xuống đèn?\n\n${QUERY_NAMES[kind]}\nLCU: ${lcu.uid}${kind === 'queryTime' ? '' : `\nĐèn/kênh: ${num}`}`)) return;
     setBusy(true); setMsg({ text: `${QUERY_NAMES[kind]}: đang gửi…`, kind: '' });
     try {
       const sentAt = Date.now(), baseDtime = String(rest?.raw?.dtime ?? '');
+      // Dim lấy từ lịch sử đo (energy/getLcuDataTrend, cột Dim %): ghi mốc bản đo mới nhất TRƯỚC khi gửi để biết khi nào có bản mới.
+      const baseTs: number | null | undefined = kind === 'queryStatus' ? await trend(lcu, 1).then(r => r[0]?.ts ?? null).catch(() => undefined) : undefined;
       await queryLcu(kind, lcu, num);
       setMsg({ text: `${QUERY_NAMES[kind]}: đã gửi, đang chờ thiết bị/server cập nhật…`, kind: '' });
       setPend({ kind, sentAt, baseDtime });
       // Kết quả có thể về qua WebSocket (vài giây) HOẶC server lưu rồi mới cập nhật lcuLight (REST) → dò REST dày trong 60 giây
-      if (kind !== 'queryTime') [3, 6, 10, 15, 20, 30, 45].forEach(sec => timers.current.push(window.setTimeout(() => void refresh(), sec * 1000)));
+      if (kind !== 'queryTime') [3, 6, 10, 15, 20, 30, 45].forEach(sec => timers.current.push(window.setTimeout(() => { void refresh(); if (baseTs !== undefined) void checkTrend(sentAt, baseTs); }, sec * 1000)));
       timers.current.push(window.setTimeout(() => setPend(p => {
         if (p && p.sentAt === sentAt) setMsg({ text: `${QUERY_NAMES[kind]}: chưa thấy cập nhật sau 60 giây (thiết bị có thể không trả lời hoặc server chưa đẩy).`, kind: 'bad' });
         return p && p.sentAt === sentAt ? null : p;
