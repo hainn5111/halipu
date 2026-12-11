@@ -9,6 +9,7 @@ import { PREVIEW_TOOLS } from '../../core/flags';
 import { useLcus } from '../../core/store';
 import LcuPanel from '../lcu-panel/LcuPanel';
 import DevicePanel from './DevicePanel';
+import type { DeviceItem } from '../../core/types';
 import { loadMapDevices, type MapDevice } from './mapDevices';
 
 type Mode = 'device' | 'pole';
@@ -29,7 +30,8 @@ export default function Gis() {
   const [rtus, setRtus] = useState<MapDevice[]>([]), [poles, setPoles] = useState<MapDevice[]>([]);
   const [extraErr, setExtraErr] = useState('');
   const [picked, setPicked] = useState<MapDevice | null>(null);
-  const extra = useRef<L.LayerGroup | null>(null);
+  const extra = useRef<L.LayerGroup | null>(null), links = useRef<L.LayerGroup | null>(null);
+  const [rtuLcus, setRtuLcus] = useState<DeviceItem[]>([]);
   const [pidText, setPidText] = useState(fixedSource ? config().projectId : '');
 
   useEffect(() => { void load(); }, [load]);
@@ -49,6 +51,7 @@ export default function Gis() {
   useEffect(() => {   // bản đồ: tạo 1 lần; vẽ lại cụm/điểm khi kéo/phóng
     const m = L.map(el.current!, { preferCanvas: true }).setView([16, 106], 5);
     tileLayer().addTo(m);
+    links.current = L.layerGroup().addTo(m);   // đường nối RTU–LCU: tạo trước để nằm dưới các chấm
     layer.current = L.layerGroup().addTo(m); extra.current = L.layerGroup().addTo(m); map.current = m;
     canvas.current = L.canvas({ padding: 0.5 });
     m.on('click', () => { select(null); setPicked(null); });   // bấm vào khoảng trống: đóng khung thông tin
@@ -124,7 +127,21 @@ export default function Gis() {
   }, [mode, rtus, poles, select]);
   useEffect(() => { redrawExtra.current(); }, [picked]);
 
+  useEffect(() => {   // đường nối từ RTU đang chọn tới các LCU của nó
+    const g = links.current, m = map.current; if (!g || !m) return;
+    g.clearLayers();
+    if (!picked || mode !== 'device' || !rtuLcus.length) return;
+    const byUid = new Map(lcus.map(l => [l.uid, l])), pts: L.LatLngTuple[] = [[picked.lat, picked.lng]];
+    for (const x of rtuLcus) {
+      const o = byUid.get(x.uid), lat = x.lat ?? o?.lat, lng = x.lng ?? o?.lng; if (lat === undefined || lng === undefined) continue;
+      L.polyline([[picked.lat, picked.lng], [lat, lng]], { renderer: canvas.current ?? undefined, interactive: false, color: '#38bdf8', weight: 2, opacity: 0.85, dashArray: '6 5' }).addTo(g);
+      pts.push([lat, lng]);
+    }
+    if (pts.length > 1) m.fitBounds(pts, { padding: [60, 60], maxZoom: 18 });
+  }, [picked, rtuLcus, mode]);   // eslint-disable-line react-hooks/exhaustive-deps (lcus: chỉ để tra toạ độ, không vẽ lại mỗi lần toạ độ về)
+
   useEffect(() => { setPicked(null); }, [mode]);
+  useEffect(() => { setRtuLcus([]); }, [picked]);
   useEffect(() => { if (selectedUid) setPicked(null); }, [selectedUid]);
 
   useEffect(() => {   // chọn LCU: viền đỏ; nếu đang nằm trong cụm thì phóng tới điểm (moveend sẽ vẽ điểm lẻ)
@@ -170,7 +187,7 @@ export default function Gis() {
         </div>}
       </div>
       {mode === 'device' && sel && <LcuPanel lcu={sel} onClose={() => select(null)} />}
-      {picked && <DevicePanel d={picked} kind={mode === 'pole' ? 'pole' : 'rtu'} onClose={() => setPicked(null)} onPickLcu={l => { const x = lcus.find(y => y.uid === l.uid || y.lcuId === l.id); if (x) select(x.uid); }} />}
+      {picked && <DevicePanel d={picked} kind={mode === 'pole' ? 'pole' : 'rtu'} onClose={() => setPicked(null)} onLcus={setRtuLcus} onPickLcu={l => { const x = lcus.find(y => y.uid === l.uid || y.lcuId === l.id); if (x) select(x.uid); }} />}
     </div>
   );
 }

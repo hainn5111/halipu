@@ -7,17 +7,17 @@ import type { MapDevice, MapKind } from './mapDevices';
 // Cột: thông tin cột + những gì đang gắn trên cột (LCU/đèn theo kênh, thiết bị khác). RTU: thông tin thiết bị + toàn bộ trường API.
 const show = (v: unknown) => (v === undefined || v === null || v === '' ? '–' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
-export default function DevicePanel({ d, kind, onClose, onPickLcu }: { d: MapDevice; kind: MapKind; onClose: () => void; onPickLcu?: (l: DeviceItem) => void }) {
+export default function DevicePanel({ d, kind, onClose, onPickLcu, onLcus }: { d: MapDevice; kind: MapKind; onClose: () => void; onPickLcu?: (l: DeviceItem) => void; onLcus?: (l: DeviceItem[]) => void }) {
   const [links, setLinks] = useState<PoleLinks | null>(null);
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const [rawOpen, setRawOpen] = useState(false);
   const [lcus, setLcus] = useState<DeviceItem[] | null>(null), [lcuErr, setLcuErr] = useState('');
 
   useEffect(() => {
-    setLinks(null); setErr(''); setRawOpen(false); setLcus(null); setLcuErr('');
+    setLinks(null); setErr(''); setRawOpen(false); setLcus(null); setLcuErr(''); onLcus?.([]);
     if (kind === 'rtu') {
       let live = true;
-      rtuLcus(d.pid, d.id).then(r => { if (live) setLcus(r); }).catch(e => { if (live) setLcuErr((e as Error).message); });
+      rtuLcus(d.pid, d.id).then(r => { if (live) { setLcus(r); onLcus?.(r); } }).catch(e => { if (live) setLcuErr((e as Error).message); });
       return () => { live = false; };
     }
     let live = true; setBusy(true);
@@ -27,7 +27,7 @@ export default function DevicePanel({ d, kind, onClose, onPickLcu }: { d: MapDev
       if (live) setLinks(r);
     })().catch(e => { if (live) setErr((e as Error).message); }).finally(() => { if (live) setBusy(false); });
     return () => { live = false; };
-  }, [d.id, d.pid, kind]);
+  }, [d.id, d.pid, kind]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows: Array<[string, unknown]> = [['Loại', kind === 'pole' ? 'Cột đèn' : 'RTU'], ['Mã', d.code], ['Model', d.model], ['Trạng thái (mã thô)', d.status], ['Địa chỉ', d.address], ['Toạ độ', `${d.lat.toFixed(5)}, ${d.lng.toFixed(5)}`]];
   return (
