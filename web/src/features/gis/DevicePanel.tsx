@@ -7,7 +7,7 @@ import type { MapDevice, MapKind } from './mapDevices';
 // Cột: thông tin cột + những gì đang gắn trên cột (LCU/đèn theo kênh, thiết bị khác). RTU: thông tin thiết bị + toàn bộ trường API.
 const show = (v: unknown) => (v === undefined || v === null || v === '' ? '–' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
-export default function DevicePanel({ d, kind, onClose, onLcus }: { d: MapDevice; kind: MapKind; onClose: () => void; onLcus?: (l: DeviceItem[]) => void }) {
+export default function DevicePanel({ d, kind, onClose, onPickLcu, onLcus }: { d: MapDevice; kind: MapKind; onClose: () => void; onPickLcu?: (l: DeviceItem) => void; onLcus?: (l: DeviceItem[]) => void }) {
   const [links, setLinks] = useState<PoleLinks | null>(null);
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const [rawOpen, setRawOpen] = useState(false);
@@ -55,7 +55,11 @@ export default function DevicePanel({ d, kind, onClose, onLcus }: { d: MapDevice
         {!lcus && !lcuErr && <div className="res">Waiting....</div>}
         {lcuErr && <div className="res bad">{lcuErr}</div>}
         {lcus && !lcus.length && <div className="res">RTU chưa có LCU nào.</div>}
-        {lcus && lcus.length > 0 && <div className="res">Đường nét đứt trên bản đồ nối RTU với {lcus.length} LCU{lcus.some(l => l.lat === undefined) ? ` (${lcus.filter(l => l.lat === undefined).length} chưa có toạ độ nên không vẽ)` : ''}.</div>}
+        <div className="scroll" style={{ maxHeight: 260 }}>{lcus?.map(l => (
+          <div key={l.id || l.uid} className="it" onClick={() => onPickLcu?.(l)} title="Mở khung LCU trên bản đồ">
+            <b>{l.name || l.uid}</b><small>{l.uid}{l.model ? ` · ${l.model}` : ''}{l.lat === undefined ? ' · chưa có toạ độ' : ''}</small>
+          </div>
+        ))}</div>
       </>}
       <h3>Dữ liệu gốc</h3>
       <div className="c"><button className="b" onClick={() => setRawOpen(o => !o)}>{rawOpen ? '▾' : '▸'} Toàn bộ trường API</button></div>
