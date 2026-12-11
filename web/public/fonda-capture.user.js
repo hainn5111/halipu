@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SLCP – công cụ bắt/quét Fonda
 // @namespace    slcp
-// @version      2026.12.11.2
+// @version      2026.12.11.3
 // @description  Bắt request (gồm WebSocket) + quét front-end/form template của Fonda gốc. Chỉ đọc; che token/mật khẩu.
 // @match        http://159.138.45.45:81/*
 // @run-at       document-start
@@ -68,8 +68,8 @@
       });
     };
   }
-  const WS_MAX = 2e4, WS_GAP = 3e4;
-  let wsCount = 0, wsSkipped = 0, watch = [];
+  const WS_MAX = 3e4, WS_GAP = 3e4;
+  let wsCount = 0, wsSkipped = 0, watch = [], wsFilter = false;
   const lastSeen = {};
   const setWatch = (v) => {
     watch = (Array.isArray(v) ? v : String(v || "").split(/[\s,;]+/)).map((x) => String(x).trim().toUpperCase()).filter(Boolean);
@@ -89,7 +89,7 @@
     if (typeof data === "string") body = parse(data);
     else if (data && typeof data.byteLength === "number") body = `<nh\u1ECB ph\xE2n ${data.byteLength} byte>`;
     else if (data && typeof data.size === "number") body = `<blob ${data.size} byte>`;
-    if (dir === "recv" && body && typeof body === "object" && body.data && typeof body.data === "object" && body.data.cmd) {
+    if (wsFilter && dir === "recv" && body && typeof body === "object" && body.data && typeof body.data === "object" && body.data.cmd) {
       const x = body.data, dd = x.data;
       const watched = watch.length > 0 && (() => {
         const t = JSON.stringify(dd ?? "").toUpperCase();
@@ -143,7 +143,7 @@
       return origSend.call(this, d);
     };
   }
-  let el = null, el2 = null, el3 = null, el4 = null;
+  let el = null, el2 = null, el3 = null, el4 = null, el5 = null;
   function badge() {
     try {
       if (!win.document?.body) return;
@@ -168,7 +168,12 @@
           if (v !== null) api.watch(v);
         };
         win.document.body.appendChild(el4);
+        el5 = win.document.createElement("button");
+        el5.style.cssText = "position:fixed;left:12px;bottom:154px;z-index:2147483647;padding:6px 10px;border:0;border-radius:8px;background:#c4b5fd;color:#111;font:600 12px sans-serif;cursor:pointer";
+        el5.onclick = () => api.wsMode(!wsFilter);
+        win.document.body.appendChild(el5);
       }
+      if (el5) el5.textContent = wsFilter ? "WS: L\u1ECCC khung tr\xF9ng (b\u1EA5m \u0111\u1EC3 ghi \u0110\u1EE6)" : "WS: ghi \u0110\u1EE6 m\u1ECDi khung (b\u1EA5m \u0111\u1EC3 l\u1ECDc)";
       if (el4) el4.textContent = watch.length ? `\u{1F441} Theo d\xF5i: ${watch.join(", ")}` : "\u{1F441} Theo d\xF5i thi\u1EBFt b\u1ECB\u2026";
       el.textContent = `\u2B07 Capture: ${log.filter((x) => x.write).length} ghi / ${log.length} t\u1ED5ng`;
       if (el2) el2.textContent = `\u2B07 T\u1EA3i t\u1EA5t c\u1EA3 (${log.length}: ${log.filter((x) => x.method === "WS").length} WS, g\u1ED3m truy v\u1EA5n; b\u1ECF l\u1ECDc ${wsSkipped} khung tr\xF9ng)`;
@@ -178,12 +183,23 @@
   const api = {
     log,
     /** Tải JSON. Mặc định chỉ các request "ghi"; `download(true)` tải tất cả (gồm truy vấn và khung WebSocket); `download(true, 'smartBox|queryParam')` chỉ các dòng có path khớp. */
-    download(all = false, only) {
+    /** Các dòng sẽ được tải: mặc định chỉ request "ghi" (KHÔNG có khung WS); `all` = tất cả; `only` = lọc theo path. */
+    rows(all = false, only) {
       let rows = all ? log : log.filter((x) => x.write);
       if (only) {
         const re = typeof only === "string" ? new RegExp(only, "i") : only;
         rows = rows.filter((x) => re.test(x.path || ""));
       }
+      return rows;
+    },
+    /** `wsMode(true)` = lọc khung trùng; `wsMode(false)` = ghi ĐỦ mọi khung (mặc định). Trả về chế độ hiện tại. */
+    wsMode(filter) {
+      if (filter !== void 0) wsFilter = !!filter;
+      badge();
+      return wsFilter ? "loc" : "du";
+    },
+    download(all = false, only) {
+      const rows = api.rows(all, only);
       const blob = new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" });
       const a = win.document.createElement("a");
       a.href = URL.createObjectURL(blob);

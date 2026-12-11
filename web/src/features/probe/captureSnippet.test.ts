@@ -53,6 +53,7 @@ describe('installCapture', () => {
       addEventListener(t: string, f: (e: unknown) => void) { (this.l[t] ||= []).push(f); } send(_d: unknown) { /* no-op */ }
       emit(t: string, e: unknown) { (this.l[t] || []).forEach(f => f(e)); } }
     const w: any = { ...fakeWin(), WebSocket: WS }; const cap = installCapture(w);
+    cap.wsMode(true);   // chế độ LỌC
     const sock = new w.WebSocket('ws://h:81/clesws') as WS;
     const frame = (cmd: string, ctrl: string, data: unknown) => sock.emit('message', { data: JSON.stringify({ code: 200, data: { cmd, ctrl, data } }) });
     for (let i = 0; i < 50; i++) frame('lcu', 'status', { deviceId: 'AAA', rssi: -90 });   // dồn dập cùng thiết bị → chỉ giữ 1
@@ -63,5 +64,20 @@ describe('installCapture', () => {
     expect(ws).toHaveLength(1 + 1 + 3);
     expect(ws[2].body.data.data.lcuData).toHaveLength(30);
     expect(cap.watch('')).toEqual([]);
+  });
+  it('chế độ WS mặc định ghi ĐỦ mọi khung (không lọc trùng); tải mặc định chỉ lệnh ghi, không có WS', () => {
+    class WS { url: string; private l: Record<string, Array<(e: unknown) => void>> = {}; constructor(u: string) { this.url = u; }
+      addEventListener(t: string, f: (e: unknown) => void) { (this.l[t] ||= []).push(f); } send(_d: unknown) { /* no-op */ }
+      emit(t: string, e: unknown) { (this.l[t] || []).forEach(f => f(e)); } }
+    const w: any = { ...fakeWin(), WebSocket: WS }; const cap = installCapture(w);
+    expect(cap.wsMode()).toBe('du');
+    const sock = new w.WebSocket('ws://h:81/clesws') as WS;
+    for (let i = 0; i < 50; i++) sock.emit('message', { data: JSON.stringify({ code: 200, data: { cmd: 'lcu', ctrl: 'status', data: { deviceId: 'AAA' } } }) });
+    expect(cap.log.filter((x: { dir: string }) => x.dir === 'recv')).toHaveLength(50);
+    const x = new w.XMLHttpRequest(); x.open('POST', 'http://h/api/v1.0/lcuActor/bindPole'); x.responseText = '{"code":200}'; x.send('{}'); x.fire();
+    expect(cap.rows()).toHaveLength(1);                       // chỉ lệnh ghi
+    expect(cap.rows()[0].path).toBe('lcuActor/bindPole');
+    expect(cap.rows(true).length).toBe(1 + 1 + 50);            // connect + 50 recv + 1 REST
+    expect(cap.rows(true, 'bindPole')).toHaveLength(1);
   });
 });
