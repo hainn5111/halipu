@@ -236,7 +236,10 @@ export function toCsv(cols: string[], rows: Array<Array<unknown>>): string {
   return '﻿' + [cols.map(q).join(','), ...rows.map(r => r.map(q).join(','))].join('\n');
 }
 
-/** Thiết bị gắn vào RTU: bản ghi device/queryDevicePage có `rtuId` = deviceId của RTU (cách Cấu hình › Liên kết RTU đã dùng và chạy được). */
-export function devicesOfRtu(items: DeviceItem[], rtuId: string): DeviceItem[] {
-  return rtuId ? items.filter(d => d.raw.rtuId === rtuId) : [];
+const hexKey = (v: unknown) => (typeof v === 'string' ? v.replace(/^0+/, '').toUpperCase() : '');
+/** Thiết bị gắn vào RTU. Fonda lưu quan hệ trên thiết bị con: `rtuId` = deviceId của RTU và `cuid` = uid của RTU (lệnh lcuActor/updateRtuId gửi cả hai,
+ *  uid bị đệm/cắt số 0 đầu nên so sánh bỏ số 0 đầu, không phân biệt hoa thường). Khớp một trong hai là đủ. */
+export function devicesOfRtu(items: DeviceItem[], rtu: { id: string; uid?: string }): DeviceItem[] {
+  const uid = hexKey(rtu.uid);
+  return items.filter(d => (!!rtu.id && d.raw.rtuId === rtu.id) || (!!uid && hexKey(d.raw.cuid) === uid));
 }

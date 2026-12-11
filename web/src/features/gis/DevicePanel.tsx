@@ -11,13 +11,13 @@ export default function DevicePanel({ d, kind, onClose, onPickLcu }: { d: MapDev
   const [links, setLinks] = useState<PoleLinks | null>(null);
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const [rawOpen, setRawOpen] = useState(false);
-  const [kids, setKids] = useState<Array<{ label: string; items: DeviceItem[] }> | null>(null), [kidErr, setKidErr] = useState('');
+  const [kids, setKids] = useState<Awaited<ReturnType<typeof rtuChildren>> | null>(null), [kidErr, setKidErr] = useState('');
 
   useEffect(() => {
     setLinks(null); setErr(''); setRawOpen(false); setKids(null); setKidErr('');
     if (kind === 'rtu') {
       let live = true;
-      rtuChildren(d.pid, d.id).then(r => { if (live) setKids(r); }).catch(e => { if (live) setKidErr((e as Error).message); });
+      rtuChildren(d.pid, { id: d.id, uid: d.uid }).then(r => { if (live) setKids(r); }).catch(e => { if (live) setKidErr((e as Error).message); });
       return () => { live = false; };
     }
     let live = true; setBusy(true);
@@ -54,8 +54,8 @@ export default function DevicePanel({ d, kind, onClose, onPickLcu }: { d: MapDev
         <h3>Thiết bị gắn vào RTU</h3>
         {!kids && !kidErr && <div className="res">Waiting.... (lần đầu đọc cả danh sách LCU/công tơ nên hơi lâu)</div>}
         {kidErr && <div className="res bad">{kidErr}</div>}
-        {kids && !kids.some(k => k.items.length) && <div className="res">Không có LCU/công tơ/switch nào có rtuId trỏ tới RTU này.</div>}
-        {kids?.filter(k => k.items.length).map(k => <div key={k.label}>
+        {kids && !kids.groups.some(k => k.items.length) && <div className="res">Không thấy LCU/công tơ/switch nào gắn RTU này (khớp rtuId hoặc cuid). Đã duyệt {kids.scanned} thiết bị, trong đó {kids.withLink} có rtuId/cuid. RTU id {d.id}{d.uid ? ` · uid ${d.uid}` : ''}.</div>}
+        {kids?.groups.filter(k => k.items.length).map(k => <div key={k.label}>
           <div className="res"><b>{k.label} ({k.items.length})</b></div>
           <div className="scroll" style={{ maxHeight: 220 }}>{k.items.map(l => (
             <div key={l.id || l.uid} className="it" onClick={k.label === 'LCU' ? () => onPickLcu?.(l) : undefined} title={k.label === 'LCU' ? 'Mở khung LCU trên bản đồ' : undefined}>

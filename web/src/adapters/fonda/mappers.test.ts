@@ -187,7 +187,9 @@ describe('fetchPages', () => {
 });
 
 describe('devicesOfRtu', () => {
-  const d = (id: string, rtuId?: unknown) => ({ id, uid: '', name: id, code: '', typeValue: 2, model: '', address: '', raw: { rtuId } }) as never;
-  it('chỉ giữ thiết bị có rtuId trùng', () => expect(devicesOfRtu([d('a', 'R1'), d('b', 'R2'), d('c'), d('e', null)], 'R1').map(x => x.id)).toEqual(['a']));
-  it('rtuId rỗng → không có gì (tránh khớp thiết bị chưa gắn)', () => expect(devicesOfRtu([d('a'), d('b', '')], '')).toEqual([]));
+  const d = (id: string, raw: Record<string, unknown> = {}) => ({ id, uid: '', name: id, code: '', typeValue: 2, model: '', address: '', raw }) as never;
+  const R = { id: 'R1', uid: '0F1024300215' };
+  it('khớp theo rtuId', () => expect(devicesOfRtu([d('a', { rtuId: 'R1' }), d('b', { rtuId: 'R2' }), d('c'), d('e', { rtuId: null })], R).map(x => x.id)).toEqual(['a']));
+  it('khớp theo cuid, bỏ số 0 đầu và hoa/thường', () => expect(devicesOfRtu([d('a', { cuid: '00000f1024300215' }), d('b', { cuid: '0F9' })], R).map(x => x.id)).toEqual(['a']));
+  it('RTU không có id/uid → không khớp thiết bị chưa gắn', () => expect(devicesOfRtu([d('a'), d('b', { rtuId: '', cuid: '' })], { id: '', uid: '' })).toEqual([]));
 });
