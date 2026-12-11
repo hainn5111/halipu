@@ -161,7 +161,7 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
       {!net && !live?.packets?.['lcu/status'] && <div className="res">Waiting....</div>}
       {net?.err && !live?.packets?.['lcu/status'] && <div className="res bad">{net.err}</div>}
       {(net || live?.packets?.['lcu/status']) && <>
-        <table className="kv"><tbody>{networkRows(live?.packets?.['lcu/status']?.data, net?.raw).map(([k, v]) => <tr key={k}><td>{k}</td><td>{v}</td></tr>)}</tbody></table>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 14px', fontSize: 13 }}>{networkRows(live?.packets?.['lcu/status']?.data, net?.raw).map(([k, v]) => <div key={k} style={{ minWidth: 0 }}><div style={{ color: 'var(--muted)', fontSize: 12 }}>{k}</div><b>{v}</b></div>)}</div>
         <div className="res">{live?.packets?.['lcu/status'] ? `Bản tin mạng realtime lúc ${clock(live.packets['lcu/status'].at)}` : 'Chưa có bản tin mạng realtime (server chỉ đẩy thỉnh thoảng) — hiện số liệu REST.'}</div></>}
       {(net || live?.packets?.['lcu/status']) && <div className="c" style={{ marginTop: 6 }}><button className="b" onClick={() => setNetRawOpen(o => !o)}>{netRawOpen ? '▾' : '▸'} JSON mạng</button></div>}
       {netRawOpen && <pre className="live" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 300, overflow: 'auto' }}>{JSON.stringify({ realtime: live?.packets?.['lcu/status'], queryNetworkStatusData: net?.raw }, null, 2)}</pre>}
