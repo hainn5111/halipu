@@ -53,4 +53,10 @@ describe('parsePackets', () => {
     expect(parsePackets(wrapF('lcu', 'status', { rssi: -90 }))).toEqual([]);
     expect(parsePackets(null)).toEqual([]);
   });
+  it('nhận khung RTU (rtu/status, km/status, meter/data) theo deviceId = UID RTU', () => {
+    expect(parsePackets(wrapF('rtu', 'status', { signals: 63, netWorkStatus: 1, stime: '2026-12-11 15:16:46', deviceId: '0F1024300215', communicationModel: 1 }))[0]).toMatchObject({ deviceId: '0F1024300215', key: 'rtu/status' });
+    expect(parsePackets(wrapF('km', 'status', { deviceId: '0F1024300215', kmList: [{ kmId: 'k', kmStatus: 1 }] }))[0].key).toBe('km/status');
+    expect(parsePackets(wrapF('meter', 'data', { deviceId: '0F1024300215', meterData: [] }))[0].key).toBe('meter/data');
+    expect(parsePackets(wrapF('rtu', 'debug', { deviceId: 'X', data: '68' }))).toEqual([]);   // gói gỡ lỗi hex: không lưu
+  });
 });

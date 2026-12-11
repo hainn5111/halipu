@@ -103,6 +103,25 @@ export async function lcuNetwork(l: Lcu): Promise<Record<string, unknown> | null
   return d && typeof d === 'object' && !Array.isArray(d) ? (d as Record<string, unknown>) : null;
 }
 
+/** Trạng thái mạng của một thiết bị bất kỳ theo loại (4 = RTU/Concentrator, 2 = LCU): { networkStatus, onlineTime, offlineTime }. */
+export async function deviceNetwork(projectId: string, deviceId: string, deviceTypeValue: number): Promise<Record<string, unknown> | null> {
+  const d = await call('POST', 'device/queryNetworkStatusData', { projectId, body: { deviceId, deviceTypeValue } });
+  return d && typeof d === 'object' && !Array.isArray(d) ? (d as Record<string, unknown>) : null;
+}
+
+/** Thông tin vận hành của một RTU (chỉ đọc; bắt thật 2026-12-11). Gọi TUẦN TỰ từng API, lỗi của API nào ghi riêng API đó (Fonda chặn gọi dồn). */
+export interface RtuOpsData { detail: Record<string, unknown> | null; meter: Record<string, unknown> | null; kms: Array<Record<string, unknown>> | null; net: Record<string, unknown> | null; errs: string[] }
+export async function rtuOps(projectId: string, rtuId: string): Promise<RtuOpsData> {
+  const out: RtuOpsData = { detail: null, meter: null, kms: null, net: null, errs: [] };
+  const rec = (d: unknown) => (d && typeof d === 'object' && !Array.isArray(d) ? (d as Record<string, unknown>) : null);
+  const step = async (name: string, fn: () => Promise<void>) => { try { await fn(); } catch (e) { out.errs.push(`${name}: ${(e as Error).message}`); } };
+  await step('rtuActor/queryRtuDeatilById', async () => { out.detail = rec(await call('GET', `rtuActor/queryRtuDeatilById/${rtuId}`, { projectId })); });
+  await step('meterActor/queryMeterDataByRtuId', async () => { out.meter = rec(await call('GET', `meterActor/queryMeterDataByRtuId/${rtuId}`, { projectId })); });
+  await step('kmActor/queryKmByRtuId', async () => { const d = await call('POST', 'kmActor/queryKmByRtuId', { projectId, body: { kmName: '', projectId, rtuId, orderByDeviceName: '' } }); out.kms = Array.isArray(d) ? (d as Array<Record<string, unknown>>) : []; });
+  await step('device/queryNetworkStatusData', async () => { out.net = await deviceNetwork(projectId, rtuId, 4); });
+  return out;
+}
+
 /** Lịch sử đo từ server (payload bắt từ web gốc: startDate/endDate là epoch ms). Mới nhất trước. */
 export async function trend(l: Lcu, days: number, ctype = 53): Promise<Measurement[]> {
   const end = Date.now();

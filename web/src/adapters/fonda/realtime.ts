@@ -39,9 +39,9 @@ export function parseFrame(m: unknown): RtEvent[] {
   return out;
 }
 
-/** Gói tin THÔ của một thiết bị (giữ nguyên mọi trường để hiển thị đầy đủ). Chỉ các khung liên quan LCU; khung không có deviceId bị bỏ.
+/** Gói tin THÔ của một thiết bị (giữ nguyên mọi trường để hiển thị đầy đủ). Các khung của LCU và RTU (rtu/status, rtu/queryTime, km/status, meter/data…); khung không có deviceId bị bỏ.
  *  `deviceId` trong khung thật là UID 12 ký tự hex của LCU (đã bắt: lampControl/data deviceId "035022540635"), không phải lcuId 32 ký tự. */
-export const PACKET_KEYS = /^(lampControl\/(status|data|unicastStatus)|lcu\/(status|queryTime))$/;
+export const PACKET_KEYS = /^(lampControl\/(status|data|unicastStatus)|lcu\/(status|queryTime)|rtu\/(status|queryTime|setTime)|km\/(status|control)|meter\/(data|control))$/;
 export interface Packet { deviceId: string; key: string; data: Rec }
 export function parsePackets(m: unknown): Packet[] {
   if (!isRec(m)) return [];

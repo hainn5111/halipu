@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { listModels, poleLinks, rtuLcus } from '../../adapters/fonda';
 import type { DeviceItem, PoleLinks } from '../../core/types';
 import type { MapDevice, MapKind } from './mapDevices';
+import RtuOps from './RtuOps';
 
 // Khung thông tin (chỉ ĐỌC, không có lệnh điều khiển) cho cột đèn / RTU được bấm trên bản đồ.
 // Cột: thông tin cột + những gì đang gắn trên cột (LCU/đèn theo kênh, thiết bị khác). RTU: thông tin thiết bị + toàn bộ trường API.
@@ -66,6 +67,7 @@ export default function DevicePanel({ d, kind, onClose, onPickLcu, onLcus }: { d
         })}
         {links?.others.map(o => <div key={o.kind} className="res"><b>{o.kind}:</b> {o.items.map(x => x.name).join(', ')}</div>)}
       </>}
+      {kind === 'rtu' && <RtuOps d={d} tick={tick} />}
       {kind === 'rtu' && <>
         <h3>LCU thuộc RTU{lcus ? ` (${lcus.length})` : ''}</h3>
         {!lcus && !lcuErr && <div className="res">Waiting....</div>}
