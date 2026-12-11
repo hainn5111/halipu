@@ -297,7 +297,7 @@ function childrenOfType(projectId: string, type: number): Promise<DeviceItem[]> 
   return p;
 }
 /** Thiết bị đang gắn vào một RTU, theo loại (chỉ đọc; khớp `rtuId`/`cuid` của device/queryDevicePage). `scanned` = số thiết bị đã duyệt, `withLink` = số có rtuId/cuid (để chẩn đoán khi rỗng). */
-export async function rtuChildren(projectId: string, rtu: { id: string; uid: string }): Promise<{ groups: Array<{ label: string; items: DeviceItem[] }>; scanned: number; withLink: number; keys: string[]; higher: string[] }> {
+export async function rtuChildren(projectId: string, rtu: { id: string; uid: string }): Promise<{ groups: Array<{ label: string; items: DeviceItem[] }>; scanned: number; withLink: number; keys: string[]; higher: string[]; apis: Array<{ name: string; n?: number; err?: string }> }> {
   const types = await listDeviceTypes(projectId), has = (v: number) => types.some(t => t.value === v);
   const groups: Array<{ label: string; items: DeviceItem[] }> = []; let scanned = 0, withLink = 0, keys: string[] = [], higher = new Set<string>();
   for (const k of RTU_CHILD_KINDS) if (has(k.type)) {
@@ -307,5 +307,21 @@ export async function rtuChildren(projectId: string, rtu: { id: string; uid: str
     scanned += all.length; withLink += all.filter(d => d.raw.rtuId || d.raw.cuid).length;
     groups.push({ label: k.label, items: devicesOfRtu(all, rtu) });
   }
-  return { groups, scanned, withLink, keys, higher: [...higher] };
+  // `higherDevice` của danh sách thiết bị là ĐƯỜNG DẪN CỘT ("D1/PHUNGHIA/PN-5"), không phải RTU → thử các API quan hệ RTU trong docs (chỉ đọc), ghi kết quả từng API để chẩn đoán.
+  const apis: Array<{ name: string; n?: number; err?: string }> = [];
+  const cands: Array<[string, Record<string, unknown>]> = [
+    ['lcuRoute/queryLcuByRtuId', { rtuId: rtu.id }],
+    ['lcuActor/queryLcuOfRtuPage', { rtuId: rtu.id }],
+    ['lcuActor/queryLcuOfRtuPage', { deviceId: rtu.id }],
+  ];
+  for (const [path, extra] of cands) {
+    const name = `${path} ${Object.keys(extra)[0]}`;
+    try {
+      const rows = await fetchPages<Record<string, unknown>>(current => call('POST', path, { projectId, body: { projectId, current, size: 100, ...extra } }));
+      apis.push({ name, n: rows.length });
+      const items: DeviceItem[] = []; for (const r of rows) { const m = mapDeviceRow(r); if (m) items.push({ ...m, typeValue: m.typeValue < 0 ? 2 : m.typeValue }); }
+      if (items.length && !groups.some(g => g.label === 'LCU' && g.items.length)) { const g = groups.find(x => x.label === 'LCU'); if (g) g.items = items; else groups.unshift({ label: 'LCU', items }); }
+    } catch (e) { apis.push({ name, err: (e as Error).message.slice(0, 160) }); }
+  }
+  return { groups, scanned, withLink, keys, higher: [...higher], apis };
 }
