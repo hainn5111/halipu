@@ -32,15 +32,15 @@ export default function DevicePanel({ d, kind, onClose }: { d: MapDevice; kind: 
       <h3>Thông tin</h3>
       <table className="kv"><tbody>{rows.map(([k, v]) => <tr key={k}><td>{k}</td><td>{show(v)}</td></tr>)}</tbody></table>
       {kind === 'pole' && <>
-        <h3>Gắn trên cột</h3>
+        <h3>Đèn trên cột</h3>
         {busy && <div className="res">Waiting....</div>}
         {err && <div className="res bad">{err}</div>}
         {links && !links.groups.length && !links.others.length && <div className="res">Cột chưa gắn thiết bị nào.</div>}
         {links?.groups.map((g, i) => {
           const lamps = g.lcuLamps?.length ? g.lcuLamps : g.lamps.filter(l => l.checked);
           return <div key={i} style={{ marginBottom: 10 }}>
-            <b>{g.lcu ? `LCU ${g.lcu.uid || g.lcu.id}${g.lcu.model ? ` · ${g.lcu.model}` : ''}${g.lcu.slots ? ` · ${g.lcu.slots} kênh` : ''}` : 'Đèn gắn thẳng vào cột (chưa có LCU)'}</b>
-            {lamps.length ? lamps.map((l, j) => <div key={j} className="res">Kênh {l.channel}: {l.name || l.id}{l.model ? ` · ${l.model}` : ''}</div>) : <div className="res">(chưa có đèn)</div>}
+            {lamps.length ? lamps.map((l, j) => <div key={j}><b>Đèn {l.channel}:</b> {l.name || l.id}{l.model ? ` · ${l.model}` : ''}</div>) : <div className="res">(chưa có đèn)</div>}
+            {g.lcu && <div className="res">LCU: {g.lcu.uid || g.lcu.id}{g.lcu.model ? ` · ${g.lcu.model}` : ''}{g.lcu.slots ? ` · ${g.lcu.slots} đèn tối đa` : ''}</div>}
           </div>;
         })}
         {links?.others.map(o => <div key={o.kind} className="res"><b>{o.kind}:</b> {o.items.map(x => x.name).join(', ')}</div>)}
