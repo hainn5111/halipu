@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { lightRaw, loadDetail, queryLcu, trend, unicast, type LcuQuery } from '../../adapters/fonda';
+import { lcuNetwork, lightRaw, loadDetail, queryLcu, trend, unicast, type LcuQuery } from '../../adapters/fonda';
 import { useLcus } from '../../core/store';
 import { toCsv } from '../../adapters/fonda/mappers';
 import { useRealtime } from '../../core/realtime';
 import type { LampCommand, Lcu, Measurement } from '../../core/types';
-import { metricRows, nz } from './metrics';
+import { metricRows, networkRows, nz } from './metrics';
 
 const NAMES: Record<LampCommand, string> = { turnOn: 'BẬT', turnOff: 'TẮT', dimming: 'ĐẶT ĐỘ SÁNG' };
 const fmt = (v: number | undefined) => (v === undefined ? '–' : String(v));
@@ -18,6 +18,7 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
   const [msg, setMsg] = useState<{ text: string; kind: '' | 'good' | 'bad' }>({ text: '', kind: '' });
   const [rest, setRest] = useState<{ raw: Record<string, unknown> | null; err: string; at: number } | null>(null);
   const [rawOpen, setRawOpen] = useState(false);
+  const [net, setNet] = useState<{ raw: Record<string, unknown> | null; err: string } | null>(null);
   const [pend, setPend] = useState<{ kind: LcuQuery; sentAt: number; baseDtime: string } | null>(null);   // đang chờ phản hồi realtime của lệnh hỏi
   const [histOpen, setHistOpen] = useState(false), [days, setDays] = useState(1);
   const [hist, setHist] = useState<{ state: 'idle' | 'loading' | 'ok' | 'err'; rows: Measurement[]; err: string }>({ state: 'idle', rows: [], err: '' });
@@ -46,7 +47,8 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
   useEffect(() => {
     alive.current = true;
     setMsg({ text: '', kind: '' }); setPend(null); setHistOpen(false); setHist({ state: 'idle', rows: [], err: '' });
-    setRest(null); void refresh();
+    setRest(null); setNet(null); void refresh();
+    lcuNetwork(lcu).then(raw => { if (alive.current && cur.current.uid === lcu.uid) setNet({ raw, err: '' }); }).catch(e => { if (alive.current && cur.current.uid === lcu.uid) setNet({ raw: null, err: (e as Error).message }); });
     const id = window.setInterval(() => void refresh(), 20000);
     return () => { alive.current = false; clearInterval(id); timers.current.forEach(clearTimeout); timers.current = []; };
   }, [lcu.uid, refresh]);
@@ -151,6 +153,12 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
         return <><div className="res">Đo lúc {when}</div>
           <table className="kv"><tbody>{metricRows(src).map(([k, v]) => <tr key={k}><td>{k}</td><td>{v}</td></tr>)}</tbody></table></>;
       })()}
+      <h3>Tình trạng mạng</h3>
+      {!net && !live?.packets?.['lcu/status'] && <div className="res">Waiting....</div>}
+      {net?.err && !live?.packets?.['lcu/status'] && <div className="res bad">{net.err}</div>}
+      {(net || live?.packets?.['lcu/status']) && <>
+        <table className="kv"><tbody>{networkRows(live?.packets?.['lcu/status']?.data, net?.raw).map(([k, v]) => <tr key={k}><td>{k}</td><td>{v}</td></tr>)}</tbody></table>
+        <div className="res">{live?.packets?.['lcu/status'] ? `Bản tin mạng realtime lúc ${clock(live.packets['lcu/status'].at)}` : 'Chưa có bản tin mạng realtime (server chỉ đẩy thỉnh thoảng) — hiện số liệu REST.'}</div></>}
       {(live?.packets || rest?.raw) && <div className="c"><button className="b" onClick={() => setRawOpen(o => !o)}>{rawOpen ? '▾' : '▸'} JSON thô</button></div>}
       {rawOpen && <pre className="live" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 300, overflow: 'auto' }}>{JSON.stringify({ realtime: live?.packets, lcuLight: rest?.raw }, null, 2)}</pre>}
       <h3>Lịch sử đo</h3>

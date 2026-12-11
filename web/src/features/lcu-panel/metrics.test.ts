@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { metricRows } from './metrics';
+import { metricRows, networkRows } from './metrics';
 
 describe('metricRows', () => {
   // Khung lampControl/data bắt thật 2026-12-11 15:18:29 (LCU 035022540635)
@@ -17,5 +17,17 @@ describe('metricRows', () => {
   it('Last Source / Last Action: ghi đúng giá trị server trả (chưa có enum chính thức)', () => {
     const r = Object.fromEntries(metricRows(frame)); expect(r['Last Source']).toBe('1'); expect(r['Last Action']).toBe('16');
     expect(Object.fromEntries(metricRows({}))['Last Source']).toBe('--');
+  });
+});
+
+describe('networkRows', () => {
+  it('gộp lcu/status (realtime) với queryNetworkStatusData (REST); realtime ưu tiên', () => {
+    const r = Object.fromEntries(networkRows({ rssi: -99, signals: 21, snr: 0, netWorkStatus: 1, deviceId: 'X', deviceStatus: 1 }, { networkStatus: 0, onlineTime: '2026-12-11 10:05:37', offlineTime: '2026-12-11 09:45:56' }));
+    expect(r['Trạng thái mạng']).toBe('Online'); expect(r['RSSI (dBm)']).toBe('-99'); expect(r['Cường độ tín hiệu (signals)']).toBe('21'); expect(r['SNR (dB)']).toBe('0');
+    expect(r['Online lúc']).toBe('2026-12-11 10:05:37');   // realtime không có → lấy REST
+  });
+  it('chỉ có REST / không có gì → "--", không NaN', () => {
+    expect(Object.fromEntries(networkRows(undefined, { networkStatus: 1 }))['Trạng thái mạng']).toBe('Online');
+    expect(Object.values(Object.fromEntries(networkRows(undefined, null))).every(v => v === '--')).toBe(true);
   });
 });

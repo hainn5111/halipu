@@ -97,6 +97,12 @@ export async function lightStatus(l: Lcu, num: number): Promise<LightStatus | nu
   return mapLight(await lightRaw(l, num));
 }
 
+/** Trạng thái mạng của LCU (chỉ đọc): device/queryNetworkStatusData → { networkStatus, onlineTime, offlineTime }. deviceId = id 32 ký tự, loại 2 = LCU (đã bắt thật). */
+export async function lcuNetwork(l: Lcu): Promise<Record<string, unknown> | null> {
+  const d = await call('POST', 'device/queryNetworkStatusData', { projectId: l.projectId, body: { deviceId: l.lcuId, deviceTypeValue: 2 } });
+  return d && typeof d === 'object' && !Array.isArray(d) ? (d as Record<string, unknown>) : null;
+}
+
 /** Lịch sử đo từ server (payload bắt từ web gốc: startDate/endDate là epoch ms). Mới nhất trước. */
 export async function trend(l: Lcu, days: number, ctype = 53): Promise<Measurement[]> {
   const end = Date.now();

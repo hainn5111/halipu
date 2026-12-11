@@ -16,3 +16,19 @@ export function metricRows(m: Record<string, unknown>): Array<[string, string]> 
   ];
 }
 
+
+const onOff = (v: unknown): string => (v === 1 ? 'Online' : v === 0 ? 'Offline' : '--');
+const txt = (v: unknown): string => (v === null || v === undefined || v === '' ? '--' : String(v));
+
+/** Tình trạng mạng của LCU. Gộp bản tin nền `lcu/status` (rssi, snr, signals, netWorkStatus, deviceStatus, onlineTime, offlineTime, controllable)
+ *  với REST `device/queryNetworkStatusData` (networkStatus, onlineTime, offlineTime); realtime ưu tiên, thiếu thì lấy REST. */
+export function networkRows(rt: Record<string, unknown> | undefined, rest: Record<string, unknown> | null | undefined): Array<[string, string]> {
+  const r = rt ?? {}, q = rest ?? {};
+  const pick = (a: unknown, b: unknown) => (a !== undefined && a !== null && a !== '' ? a : b);
+  const net = pick(r.netWorkStatus, q.networkStatus);
+  return [
+    ['Trạng thái mạng', onOff(net)], ['Trạng thái thiết bị', txt(r.deviceStatus)], ['Cường độ tín hiệu (signals)', txt(r.signals)], ['RSSI (dBm)', txt(r.rssi)], ['SNR (dB)', txt(r.snr)],
+    ['Online lúc', txt(pick(r.onlineTime, q.onlineTime))], ['Offline lúc', txt(pick(r.offlineTime, q.offlineTime))],
+    ['Điều khiển được (controllable)', r.controllable === undefined ? '--' : txt(r.controllable)],
+  ];
+}
