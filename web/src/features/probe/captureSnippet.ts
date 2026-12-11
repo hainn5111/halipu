@@ -10,14 +10,14 @@ export function installCapture(win: any): any {
   const log: any[] = [];
   const scrub = (v: any, d = 0): any => {
     if (d > 7) return '…';
-    if (Array.isArray(v)) return v.slice(0, 20).map(x => scrub(x, d + 1));
+    if (Array.isArray(v)) return v.slice(0, 200).map(x => scrub(x, d + 1));
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRET.test(k) ? '<redacted>' : scrub(x, d + 1)]));
-    return typeof v === 'string' && v.length > 300 ? v.slice(0, 300) + '…' : v;
+    return typeof v === 'string' && v.length > 1500 ? v.slice(0, 1500) + '…' : v;
   };
   const parse = (s: any): any => {
     if (s == null || s === '') return null;
     if (typeof s !== 'string') return '<body không phải text>';
-    try { return scrub(JSON.parse(s)); } catch { return s.length > 300 ? s.slice(0, 300) + '…' : s; }
+    try { return scrub(JSON.parse(s)); } catch { return s.length > 1500 ? s.slice(0, 1500) + '…' : s; }
   };
   const pathOf = (u: string) => { const m = /\/api\/(?:v[\d.]+\/)?([^?#]*)/.exec(String(u)); return m ? m[1] : ''; };
   const record = (method: string, url: string, body: any, status: number, resp: any) => {
@@ -42,13 +42,33 @@ export function installCapture(win: any): any {
     };
   }
   // ---- WebSocket: ghi cả khung GỬI và NHẬN (kết quả lệnh thiết bị thường về qua đây, không nằm trong phản hồi HTTP) ----
-  let wsCount = 0;
+  // Mạng đẩy RẤT nhiều khung trạng thái (lcu/pole/smartBox/dtu…, hàng chục khung/giây) → trước đây bộ ghi đầy 4000 khung sau ~12 phút rồi bỏ hết phần còn lại,
+  // làm mất đúng khung trả về của lệnh query. Nay: (1) khung của thiết bị đang THEO DÕI (uid/deviceId) luôn được ghi đủ; (2) khung khác cùng cmd.ctrl.deviceId chỉ ghi tối đa
+  // 1 lần/30 giây; (3) bộ đệm vòng: quá WS_MAX thì bỏ khung WebSocket cũ nhất chứ không ngừng ghi.
+  const WS_MAX = 20000, WS_GAP = 30000;
+  let wsCount = 0, wsSkipped = 0, watch: string[] = [];
+  const lastSeen: Record<string, number> = {};
+  const setWatch = (v: any) => {
+    watch = (Array.isArray(v) ? v : String(v || '').split(/[\s,;]+/)).map((x: any) => String(x).trim().toUpperCase()).filter(Boolean);
+    try { win.sessionStorage.setItem('slcp_cap_watch', watch.join(',')); } catch { /* bỏ qua */ }
+    badge();
+  };
+  try { const saved = win.sessionStorage.getItem('slcp_cap_watch'); if (saved) watch = saved.split(',').filter(Boolean); } catch { /* bỏ qua */ }
   const wsRec = (dir: string, url: string, data: any) => {
-    if (wsCount > 4000) return; wsCount++;
     let body: any = null;
     if (typeof data === 'string') body = parse(data);
     else if (data && typeof data.byteLength === 'number') body = `<nhị phân ${data.byteLength} byte>`;
     else if (data && typeof data.size === 'number') body = `<blob ${data.size} byte>`;
+    if (dir === 'recv' && body && typeof body === 'object' && body.data && typeof body.data === 'object' && body.data.cmd) {
+      const x = body.data, dd = x.data;
+      const watched = watch.length > 0 && (() => { const t = JSON.stringify(dd ?? '').toUpperCase(); return watch.some(w => t.indexOf(w) >= 0); })();
+      if (!watched) {
+        const key = x.cmd + '.' + x.ctrl + '.' + ((dd && dd.deviceId) || ''), now = Date.now();
+        if (lastSeen[key] && now - lastSeen[key] < WS_GAP) { wsSkipped++; return; }
+        lastSeen[key] = now;
+      }
+    }
+    if (wsCount >= WS_MAX) { const i = log.findIndex((r: any) => r.method === 'WS'); if (i >= 0) log.splice(i, 1); } else wsCount++;
     log.push({ t: new Date().toISOString(), method: 'WS', dir, path: url, write: false, body }); badge();
   };
   const hookWs = (ws: any) => {
@@ -67,7 +87,7 @@ export function installCapture(win: any): any {
     const origSend = WSC.prototype.send;
     WSC.prototype.send = function (this: any, d: any) { try { hookWs(this); wsRec('send', this.__capUrl || '', d); } catch { /* bỏ qua */ } return origSend.call(this, d); };
   }
-  let el: any = null, el2: any = null, el3: any = null;
+  let el: any = null, el2: any = null, el3: any = null, el4: any = null;
   function badge() {
     try {
       if (!win.document?.body) return;
@@ -87,9 +107,15 @@ export function installCapture(win: any): any {
         el3.textContent = '🗑 Xoá bản ghi';
         el3.onclick = () => api.clear();
         win.document.body.appendChild(el3);
+        // Nút thứ tư: nhập UID/deviceId cần THEO DÕI — khung WebSocket của các thiết bị này được ghi đủ, không bị lọc
+        el4 = win.document.createElement('button');
+        el4.style.cssText = 'position:fixed;left:12px;bottom:120px;z-index:2147483647;padding:6px 10px;border:0;border-radius:8px;background:#a3e635;color:#111;font:600 12px sans-serif;cursor:pointer';
+        el4.onclick = () => { const v = win.prompt('UID / deviceId cần theo dõi (cách nhau bằng dấu phẩy). Để trống = bỏ theo dõi.', watch.join(',')); if (v !== null) api.watch(v); };
+        win.document.body.appendChild(el4);
       }
+      if (el4) el4.textContent = watch.length ? `👁 Theo dõi: ${watch.join(', ')}` : '👁 Theo dõi thiết bị…';
       el.textContent = `⬇ Capture: ${log.filter(x => x.write).length} ghi / ${log.length} tổng`;
-      if (el2) el2.textContent = `⬇ Tải tất cả (${log.length}: ${log.filter(x => x.method === 'WS').length} WS, gồm truy vấn)`;
+      if (el2) el2.textContent = `⬇ Tải tất cả (${log.length}: ${log.filter(x => x.method === 'WS').length} WS, gồm truy vấn; bỏ lọc ${wsSkipped} khung trùng)`;
     } catch { /* bỏ qua */ }
   }
   const api = {
@@ -102,7 +128,9 @@ export function installCapture(win: any): any {
       const a = win.document.createElement('a'); a.href = URL.createObjectURL(blob);
       a.download = `fonda-capture-${new Date().toISOString().replace(/[:.]/g, '-')}.json`; a.click(); URL.revokeObjectURL(a.href);
     },
-    clear() { log.length = 0; wsCount = 0; badge(); },
+    /** Theo dõi các UID/deviceId (chuỗi cách nhau dấu phẩy hoặc mảng): khung WebSocket có chứa chúng luôn được ghi đủ. `watch('')` để bỏ. */
+    watch(v: any) { setWatch(v); return watch.slice(); },
+    clear() { log.length = 0; wsCount = 0; wsSkipped = 0; badge(); },
   };
   win.__capture = api; badge();
   return api;

@@ -48,4 +48,20 @@ describe('installCapture', () => {
     const old = new (class extends WS {})('ws://old/x');   // socket mở trước: móc ở lần gửi đầu
     expect(cap.log.length).toBeGreaterThan(0); void old;
   });
+  it('WebSocket: lọc khung trạng thái dồn dập, nhưng luôn ghi đủ khung của thiết bị theo dõi; không cắt mảng 20', () => {
+    class WS { url: string; private l: Record<string, Array<(e: unknown) => void>> = {}; constructor(u: string) { this.url = u; }
+      addEventListener(t: string, f: (e: unknown) => void) { (this.l[t] ||= []).push(f); } send(_d: unknown) { /* no-op */ }
+      emit(t: string, e: unknown) { (this.l[t] || []).forEach(f => f(e)); } }
+    const w: any = { ...fakeWin(), WebSocket: WS }; const cap = installCapture(w);
+    const sock = new w.WebSocket('ws://h:81/clesws') as WS;
+    const frame = (cmd: string, ctrl: string, data: unknown) => sock.emit('message', { data: JSON.stringify({ code: 200, data: { cmd, ctrl, data } }) });
+    for (let i = 0; i < 50; i++) frame('lcu', 'status', { deviceId: 'AAA', rssi: -90 });   // dồn dập cùng thiết bị → chỉ giữ 1
+    frame('lcu', 'status', { deviceId: 'BBB' });                                            // thiết bị khác → giữ
+    cap.watch('035022540635');
+    for (let i = 0; i < 3; i++) frame('lampControl', 'data', { deviceId: '035022540635', lcuData: Array.from({ length: 30 }, (_, n) => ({ num: n })) });   // theo dõi → giữ đủ
+    const ws = cap.log.filter((x: { method: string; dir: string }) => x.method === 'WS' && x.dir === 'recv');
+    expect(ws).toHaveLength(1 + 1 + 3);
+    expect(ws[2].body.data.data.lcuData).toHaveLength(30);
+    expect(cap.watch('')).toEqual([]);
+  });
 });
