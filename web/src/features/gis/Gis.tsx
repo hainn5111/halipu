@@ -23,9 +23,7 @@ export default function Gis() {
   const { lcus, status, progress, error, selectedUid, load, select } = useLcus();
   const el = useRef<HTMLDivElement>(null), map = useRef<L.Map | null>(null), layer = useRef<L.LayerGroup | null>(null);
   const markers = useRef(new Map<string, L.CircleMarker>()), canvas = useRef<L.Canvas | null>(null), index = useRef<Index | null>(null), draw = useRef<() => void>(() => undefined);
-  const [q, setQ] = useState('');
   const fitted = useRef(false);
-  const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Mode>('device');
   const [rtus, setRtus] = useState<MapDevice[]>([]), [poles, setPoles] = useState<MapDevice[]>([]);
   const [extraErr, setExtraErr] = useState('');
@@ -152,8 +150,6 @@ export default function Gis() {
     const l = lcusRef.current.find(x => x.uid === selectedUid); if (l && l.lat !== undefined && l.lng !== undefined) m.setView([l.lat, l.lng], Math.max(m.getZoom(), 17));
   }, [selectedUid]);
 
-  const list = useMemo(() => { const t = q.trim().toLowerCase(); return (t ? lcus.filter(l => `${l.name} ${l.uid} ${l.code}`.toLowerCase().includes(t)) : lcus); }, [lcus, q]);
-
   const sel = lcus.find(l => l.uid === selectedUid);
   return (
     <div className="gis">
@@ -171,20 +167,8 @@ export default function Gis() {
         {extraErr && <div className="empty bad">{extraErr}</div>}
         {mode === 'device' && <small style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}><span style={{ color: '#f59e0b' }}>●</span> LCU ({lcus.filter(l => l.lat !== undefined).length}) · <span style={{ color: '#38bdf8' }}>●</span> RTU ({rtus.length})</small>}
         {mode === 'pole' && <small style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}><span style={{ color: '#94a3b8' }}>●</span> Cột ({poles.length})</small>}
-        {mode === 'device' && <button id="ddb" onClick={() => setOpen(o => !o)}>Danh sách LCU ({lcus.length}) ▾</button>}
-        {mode === 'device' && open && <div className="menu">
-          {status === 'loading' && <div className="empty">{progress || 'Đang tải…'}</div>}
-          {status === 'error' && <div className="empty bad">{error}</div>}
-          <input style={{ width: '100%', boxSizing: 'border-box', margin: '4px 0' }} placeholder="Lọc theo tên / UID / mã…" value={q} onChange={e => setQ(e.target.value)} />
-          {list.slice(0, 100).map(l => (
-            <div key={l.uid} className={'it' + (l.lat === undefined ? ' nogeo' : '') + (l.uid === selectedUid ? ' sel' : '')}
-              onClick={() => { select(l.uid); setOpen(false); }}>
-              <b>{l.name || l.uid}</b>
-              <small>{l.code || l.lcuId} · {l.lat !== undefined ? `${l.lat.toFixed(5)}, ${l.lng!.toFixed(5)}` : 'chưa có toạ độ'}</small>
-            </div>
-          ))}
-          {list.length > 100 && <div className="empty">Hiển thị 100/{list.length} — gõ để lọc.</div>}
-        </div>}
+        {mode === 'device' && status === 'loading' && <div className="empty">{progress || 'Đang tải LCU…'}</div>}
+        {mode === 'device' && status === 'error' && <div className="empty bad">{error}</div>}
       </div>
       {mode === 'device' && sel && <LcuPanel lcu={sel} onClose={() => select(null)} />}
       {picked && <DevicePanel d={picked} kind={mode === 'pole' ? 'pole' : 'rtu'} onClose={() => setPicked(null)} onLcus={setRtuLcus} onPickLcu={l => { const x = lcus.find(y => y.uid === l.uid || y.lcuId === l.id); if (x) select(x.uid); }} />}
