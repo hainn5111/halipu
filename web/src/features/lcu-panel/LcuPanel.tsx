@@ -18,7 +18,7 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
   const [msg, setMsg] = useState<{ text: string; kind: '' | 'good' | 'bad' }>({ text: '', kind: '' });
   const [rest, setRest] = useState<{ raw: Record<string, unknown> | null; err: string; at: number } | null>(null);
   const [rawOpen, setRawOpen] = useState(false);
-  const [pend, setPend] = useState<{ kind: LcuQuery; sentAt: number } | null>(null);   // đang chờ phản hồi realtime của lệnh hỏi
+  const [pend, setPend] = useState<{ kind: LcuQuery; sentAt: number; baseDtime: string } | null>(null);   // đang chờ phản hồi realtime của lệnh hỏi
   const [histOpen, setHistOpen] = useState(false), [days, setDays] = useState(1);
   const [hist, setHist] = useState<{ state: 'idle' | 'loading' | 'ok' | 'err'; rows: Measurement[]; err: string }>({ state: 'idle', rows: [], err: '' });
   const [busy, setBusy] = useState(false);
@@ -59,6 +59,13 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
   useEffect(() => { if (histOpen) void loadHist(); }, [histOpen, loadHist]);
 
   // Xong lệnh hỏi = đã nhận khung phản hồi MỚI hơn lúc gửi: queryTime → lcu/queryTime; queryStatus/queryData → lampControl/unicastStatus (status Y = đèn trả lời, N = không).
+  // …hoặc xong khi số đo lcuLight trên server (REST) có dtime MỚI hơn lúc gửi — trường hợp khung realtime không về/về chậm.
+  useEffect(() => {
+    if (!pend || pend.kind === 'queryTime' || !pend.baseDtime || !rest?.raw || rest.at < pend.sentAt) return;
+    const dt = String(rest.raw.dtime ?? '');
+    if (dt && dt > pend.baseDtime) { setMsg({ text: `✔ ${QUERY_NAMES[pend.kind]} xong: server đã cập nhật số đo (đo lúc ${dt}).`, kind: 'good' }); setPend(null); }
+  }, [rest, pend]);
+
   useEffect(() => {
     if (!pend || !live?.packets) return;
     const pk = live.packets[pend.kind === 'queryTime' ? 'lcu/queryTime' : 'lampControl/unicastStatus'];
@@ -90,14 +97,16 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
     if (!confirm(`Gửi lệnh THẬT xuống đèn?\n\n${QUERY_NAMES[kind]}\nLCU: ${lcu.uid}${kind === 'queryTime' ? '' : `\nĐèn/kênh: ${num}`}`)) return;
     setBusy(true); setMsg({ text: `${QUERY_NAMES[kind]}: đang gửi…`, kind: '' });
     try {
-      const sentAt = Date.now();
+      const sentAt = Date.now(), baseDtime = String(rest?.raw?.dtime ?? '');
       await queryLcu(kind, lcu, num);
-      setMsg({ text: `${QUERY_NAMES[kind]}: đã gửi, đang chờ thiết bị phản hồi…`, kind: '' });
-      setPend({ kind, sentAt });
-      timers.current.push(window.setTimeout(() => setPend(p => {   // quá 30 giây không có phản hồi
-        if (p && p.sentAt === sentAt) setMsg({ text: `${QUERY_NAMES[kind]}: chưa nhận phản hồi sau 30 giây (thiết bị có thể không trả lời).`, kind: 'bad' });
+      setMsg({ text: `${QUERY_NAMES[kind]}: đã gửi, đang chờ thiết bị/server cập nhật…`, kind: '' });
+      setPend({ kind, sentAt, baseDtime });
+      // Kết quả có thể về qua WebSocket (vài giây) HOẶC server lưu rồi mới cập nhật lcuLight (REST) → dò REST dày trong 60 giây
+      if (kind !== 'queryTime') [3, 6, 10, 15, 20, 30, 45].forEach(sec => timers.current.push(window.setTimeout(() => void refresh(), sec * 1000)));
+      timers.current.push(window.setTimeout(() => setPend(p => {
+        if (p && p.sentAt === sentAt) setMsg({ text: `${QUERY_NAMES[kind]}: chưa thấy cập nhật sau 60 giây (thiết bị có thể không trả lời hoặc server chưa đẩy).`, kind: 'bad' });
         return p && p.sentAt === sentAt ? null : p;
-      }), 30000));
+      }), 60000));
     } catch (x) { setMsg({ text: (x as Error).message, kind: 'bad' }); }
     setBusy(false);
   }
