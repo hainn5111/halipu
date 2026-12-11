@@ -4,38 +4,14 @@ import { useLcus } from '../../core/store';
 import { toCsv } from '../../adapters/fonda/mappers';
 import { useRealtime } from '../../core/realtime';
 import type { LampCommand, Lcu, Measurement } from '../../core/types';
+import { metricRows, nz } from './metrics';
 
 const NAMES: Record<LampCommand, string> = { turnOn: 'BẬT', turnOff: 'TẮT', dimming: 'ĐẶT ĐỘ SÁNG' };
 const fmt = (v: number | undefined) => (v === undefined ? '–' : String(v));
 const clock = (at: number) => new Date(at).toLocaleTimeString();
 
 const QUERY_NAMES: Record<LcuQuery, string> = { queryStatus: 'Query Status', queryData: 'Query Data', queryTime: 'Query Time' };
-// Nhãn các khung realtime (đã bắt thật) — chỉ để dễ đọc; tên trường luôn hiển thị nguyên văn như server trả.
-const PACKET_TITLES: Record<string, string> = {
-  'lampControl/data': 'Số đo đèn (lampControl/data)', 'lampControl/status': 'Trạng thái đèn (lampControl/status)', 'lampControl/unicastStatus': 'Phản hồi lệnh (lampControl/unicastStatus)',
-  'lcu/status': 'Mạng LCU (lcu/status)', 'lcu/queryTime': 'Giờ thiết bị (lcu/queryTime)',
-};
-const ACT_HINT: Record<number, string> = { 4: 'queryData', 5: 'queryStatus' };   // suy ra từ thời điểm bắt, chưa có tài liệu chính thức
 const cell = (v: unknown): string => (v === null || v === undefined || v === '' ? '–' : typeof v === 'object' ? JSON.stringify(v) : String(v));
-const EPOCH = /(time|stamp)$/i;
-const HIDDEN = /^is[A-Z]/;   // isAngle, isLeakageVoltage… cờ "có hỗ trợ" của phần cứng, không có giá trị vận hành → ẩn (vẫn còn trong JSON thô)
-const withEpoch = (k: string, v: unknown): string => (typeof v === 'number' && EPOCH.test(k) && v > 1e11 && v < 4e12 ? `${v} (${new Date(v).toLocaleString()})` : cell(v));
-
-/** Mọi trường của một gói: giá trị đơn thành bảng khoá–giá trị; mảng đối tượng (lcuData, lampStatus…) thành bảng con. */
-function Fields({ data: all }: { data: Record<string, unknown> }) {
-  const data = Object.fromEntries(Object.entries(all).filter(([k]) => !HIDDEN.test(k)));
-  const scalars = Object.entries(data).filter(([, v]) => !(Array.isArray(v) && v.length && typeof v[0] === 'object') && !(v && typeof v === 'object' && !Array.isArray(v)));
-  const lists = Object.entries(data).filter(([, v]) => Array.isArray(v) && v.length && typeof v[0] === 'object');
-  const objs = Object.entries(data).filter(([, v]) => v && typeof v === 'object' && !Array.isArray(v));
-  return <>
-    <table className="kv"><tbody>{scalars.map(([k, v]) => <tr key={k}><td>{k}</td><td>{withEpoch(k, v)}{k === 'act' && typeof v === 'number' && ACT_HINT[v] ? ` (≈ ${ACT_HINT[v]})` : ''}</td></tr>)}
-      {objs.map(([k, v]) => <tr key={k}><td>{k}</td><td>{JSON.stringify(v)}</td></tr>)}</tbody></table>
-    {lists.map(([k, v]) => { const rows = v as Array<Record<string, unknown>>, cols = [...new Set(rows.flatMap(r => Object.keys(r)))].filter(c => !HIDDEN.test(c));
-      return <div key={k} className="scroll" style={{ marginTop: 6 }}><div className="res">{k} ({rows.length})</div><table><thead><tr>{cols.map(c => <th key={c}>{c}</th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={i}>{cols.map(c => <td key={c}>{withEpoch(c, r[c])}</td>)}</tr>)}</tbody></table></div>; })}
-  </>;
-}
-
 /** Bảng điều khiển 1 LCU: điều khiển, trạng thái, lịch sử (server). Dùng chung cho GIS và tab LCU. */
 export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => void }) {
   const [num, setNum] = useState(1), [dim, setDim] = useState(50);
@@ -87,6 +63,10 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
     if (!pend || !live?.packets) return;
     const pk = live.packets[pend.kind === 'queryTime' ? 'lcu/queryTime' : 'lampControl/unicastStatus'];
     if (!pk || pk.at < pend.sentAt) return;
+    if (pend.kind === 'queryStatus') {   // Query Status về → cập nhật thanh dim theo trạng thái đèn đang chọn
+      const ls = live.packets['lampControl/status']?.data.lampStatus, one = Array.isArray(ls) ? (ls as Array<Record<string, unknown>>).find(x => Number(x.num) === num) : undefined;
+      const dv = nz(one?.dimming); if (dv !== undefined) setDim(Math.max(0, Math.min(100, Math.round(dv))));
+    }
     const st = pk.data.status, ok = pend.kind === 'queryTime' ? st === undefined || Number(st) === 1 : st === 'Y';
     setMsg(ok ? { text: `✔ ${QUERY_NAMES[pend.kind]} xong lúc ${clock(pk.at)} — xem Thông số vận hành bên dưới.`, kind: 'good' } : { text: `✖ ${QUERY_NAMES[pend.kind]}: thiết bị báo không thành công (status ${cell(st)}) lúc ${clock(pk.at)}.`, kind: 'bad' });
     setPend(null);
@@ -142,17 +122,15 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
         <button disabled={busy} onClick={() => void ask('queryData')} title="lampControl/unicast/queryData">Query Data</button>
         <button disabled={busy} onClick={() => void ask('queryTime')} title="deviceControl/queryTime">Query Time</button></div>
       <div className="res" style={{ marginTop: 4 }}>Đèn/kênh dùng ô ở mục Điều khiển. Kết quả về qua realtime, xem bên dưới.</div>
-      <h3>Thông số vận hành</h3>
-      {!live?.packets && <div className="res">{rtStatus === 'authed' ? 'Chưa nhận gói realtime nào cho LCU này — bấm một nút Query ở trên rồi chờ vài giây (server cũng tự đẩy theo đợt).' : 'Realtime chưa sẵn sàng — xem chỉ báo trên thanh trên cùng.'}</div>}
-      {live?.packets && Object.entries(live.packets).sort(([a], [b]) => a.localeCompare(b)).map(([k, p]) => <div key={k} style={{ marginBottom: 12 }}>
-        <div className="res"><b>{PACKET_TITLES[k] ?? k}</b> · {clock(p.at)}</div><Fields data={p.data} /></div>)}
-      <div style={{ marginBottom: 12 }}>
-        <div className="res"><b>Số đo gần nhất trên server (lcuLight)</b>{rest ? ` · cập nhật ${clock(rest.at)}` : ''}</div>
-        {!rest && <div className="res">Waiting....</div>}
-        {rest?.err && <div className="res bad">{rest.err}</div>}
-        {rest && !rest.err && !rest.raw && <div className="res">Chưa có dữ liệu đèn</div>}
-        {rest?.raw && <Fields data={rest.raw} />}
-      </div>
+      <h3>Thông số vận hành · đèn {num}</h3>
+      {rtStatus !== 'authed' && <div className="res">Realtime chưa sẵn sàng — kết quả Query sẽ không hiện; xem chỉ báo trên thanh trên cùng.</div>}
+      {(() => {
+        const rt = live?.packets?.['lampControl/data'], list = rt?.data.lcuData, one = Array.isArray(list) ? (list as Array<Record<string, unknown>>).find(x => Number(x.num) === num) : undefined;
+        const src = one ?? rest?.raw ?? null, when = one ? `${cell(one.dtime)} · realtime` : rest?.raw ? `${cell(rest.raw.dtime)} · server (REST)` : '';
+        if (!src) return <div className="res">{rest?.err ? <span className="bad">{rest.err}</span> : rest ? 'Chưa có dữ liệu đèn — bấm Query Data rồi chờ vài giây.' : 'Waiting....'}</div>;
+        return <><div className="res">Đo lúc {when}</div>
+          <table className="kv"><tbody>{metricRows(src).map(([k, v]) => <tr key={k}><td>{k}</td><td>{v}</td></tr>)}</tbody></table></>;
+      })()}
       {(live?.packets || rest?.raw) && <div className="c"><button className="b" onClick={() => setRawOpen(o => !o)}>{rawOpen ? '▾' : '▸'} JSON thô</button></div>}
       {rawOpen && <pre className="live" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 300, overflow: 'auto' }}>{JSON.stringify({ realtime: live?.packets, lcuLight: rest?.raw }, null, 2)}</pre>}
       <h3>Lịch sử đo</h3>
