@@ -36,10 +36,11 @@ export default function Gis() {
   useEffect(() => {   // RTU / cột: nạp lần đầu khi cần
     const kind = mode === 'pole' ? 'pole' : 'rtu', have = kind === 'pole' ? poles.length : rtus.length;
     if (have) return;
+    if (kind === 'rtu' && (status === 'idle' || status === 'loading')) return;   // chế độ Thiết bị: LCU tải xong danh sách rồi mới tải RTU (không tranh kết nối)
     let live = true; setExtraErr('');
     loadMapDevices(kind).then(r => { if (live) (kind === 'pole' ? setPoles : setRtus)(r); }).catch(e => { if (live) setExtraErr((e as Error).message); });
     return () => { live = false; };
-  }, [mode]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode, status === 'idle' || status === 'loading']);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const selRef = useRef<string | null>(null); selRef.current = selectedUid;
   const lcusRef = useRef(lcus); lcusRef.current = lcus;
@@ -50,6 +51,7 @@ export default function Gis() {
     tileLayer().addTo(m);
     layer.current = L.layerGroup().addTo(m); extra.current = L.layerGroup().addTo(m); map.current = m;
     canvas.current = L.canvas({ padding: 0.5 });
+    m.on('click', () => { select(null); setPicked(null); });   // bấm vào khoảng trống: đóng khung thông tin
     const render = () => {
       const g = layer.current, idx = index.current; if (!g) return;
       g.clearLayers(); markers.current.clear();
@@ -66,7 +68,7 @@ export default function Gis() {
           continue;
         }
         const uid = pr.uid!, on = uid === selRef.current; if (on) selDrawn = true;
-        const mk = L.circleMarker([lat, lng], { renderer: canvas.current!, fillOpacity: 0.95, ...(on ? SEL : BASE) }).bindTooltip(pr.name || uid).on('click', () => select(uid));
+        const mk = L.circleMarker([lat, lng], { renderer: canvas.current!, bubblingMouseEvents: false, fillOpacity: 0.95, ...(on ? SEL : BASE) }).bindTooltip(pr.name || uid).on('click', () => select(uid));
         mk.addTo(g); markers.current.set(uid, mk); if (on) mk.bringToFront();
       }
       void selDrawn;
@@ -95,7 +97,7 @@ export default function Gis() {
   const redrawExtra = useRef<() => void>(() => undefined);
   useEffect(() => {   // RTU (chế độ Thiết bị) hoặc cột (chế độ Cột): gom cụm như LCU, chỉ vẽ phần trong khung nhìn
     const m = map.current, g = extra.current; if (!m || !g) return;
-    const list = mode === 'pole' ? poles : rtus, st = mode === 'pole' ? POLE_STYLE : RTU_STYLE, cv = L.canvas({ padding: 0.5 });
+    const list = mode === 'pole' ? poles : rtus, st = mode === 'pole' ? POLE_STYLE : RTU_STYLE, cv = canvas.current ?? L.canvas({ padding: 0.5 });   // CÙNG canvas với LCU: hai canvas chồng nhau thì lớp trên nuốt click của lớp dưới
     const byId = new Map(list.map(d => [d.id, d])), idx = buildIndex(list.map(d => ({ uid: d.id, name: d.name, lat: d.lat, lng: d.lng })));
     const render = () => {
       g.clearLayers();
@@ -110,7 +112,7 @@ export default function Gis() {
         }
         const d = byId.get(pr.uid!); if (!d) continue;
         const tip = `${mode === 'pole' ? 'Cột' : 'RTU'}: ${d.name || d.uid}${d.code ? ` (${d.code})` : ''}${d.model ? ` · ${d.model}` : ''}${d.address ? ` · ${d.address}` : ''}`;
-        L.circleMarker([lat, lng], { renderer: cv, fillOpacity: 0.95, ...st }).bindTooltip(tip).on('click', () => { select(null); setPicked(d); }).addTo(g);
+        L.circleMarker([lat, lng], { renderer: cv, bubblingMouseEvents: false, fillOpacity: 0.95, ...st }).bindTooltip(tip).on('click', () => { select(null); setPicked(d); }).addTo(g);
       }
       const p = pickedRef.current;   // vòng đánh dấu cột/RTU đang chọn (vẽ trên cùng, không bị gom vào cụm)
       if (p && byId.has(p.id)) L.circleMarker([p.lat, p.lng], { renderer: cv, interactive: false, fill: false, color: '#ef4444', weight: 4, radius: st.radius + 7 }).addTo(g);

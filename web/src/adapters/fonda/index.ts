@@ -32,7 +32,13 @@ async function discoverProjectId(): Promise<string> {
 }
 
 /** Tất cả projectId (dự án cha + con). Có projectId cố định trong cấu hình thì dùng đúng nó. */
-export async function projectIds(): Promise<string[]> {
+let pidsMemo: { key: string; p: Promise<string[]> } | null = null;   // nhiều màn hình/tác vụ cùng hỏi lúc mở trang → chỉ dò 1 lần (lỗi thì bỏ nhớ để thử lại)
+export function projectIds(): Promise<string[]> {
+  const key = config().projectId || '';
+  if (!pidsMemo || pidsMemo.key !== key) { const p = discoverProjectIds(); pidsMemo = { key, p }; p.catch(() => { if (pidsMemo?.p === p) pidsMemo = null; }); }
+  return pidsMemo.p;
+}
+async function discoverProjectIds(): Promise<string[]> {
   const fixed = parseProjectIds(config().projectId); if (fixed.length) return fixed;   // có thể ghim nhiều ID (cách nhau dấu phẩy)
   const first = await discoverProjectId();
   const ids = new Set<string>([first]);
