@@ -53,7 +53,7 @@ describe('thiết bị khác', () => {
 describe('phân loại & lamp/pole', () => {
   it('categoryOf theo tên loại', () => {
     expect(categoryOf('LCU')).toBe('lcu'); expect(categoryOf('Solar LCU')).toBe('lcu'); expect(categoryOf('SmartBox')).toBe('smartbox');
-    expect(categoryOf('Gateway')).toBe('gateway'); expect(categoryOf('RTU')).toBe('rtu'); expect(categoryOf('Tilt Sensor')).toBe('sensor');
+    expect(categoryOf('Gateway')).toBe('gateway'); expect(categoryOf('RTU')).toBe('gateway'); expect(categoryOf('Concentrator/RTU')).toBe('gateway'); expect(categoryOf('Tilt Sensor')).toBe('sensor');
     expect(categoryOf('Meter')).toBe('meter'); expect(categoryOf('Camera')).toBe('camera'); expect(categoryOf('Power Box')).toBe('other');
   });
   it('Lamps / Lamp Pole rơi vào other', () => { expect(categoryOf('Lamps')).toBe('other'); expect(categoryOf('Lamp Pole')).toBe('other'); });
