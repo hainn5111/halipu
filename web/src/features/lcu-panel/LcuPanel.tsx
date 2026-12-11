@@ -18,17 +18,19 @@ const PACKET_TITLES: Record<string, string> = {
 const ACT_HINT: Record<number, string> = { 4: 'queryData', 5: 'queryStatus' };   // suy ra từ thời điểm bắt, chưa có tài liệu chính thức
 const cell = (v: unknown): string => (v === null || v === undefined || v === '' ? '–' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 const EPOCH = /(time|stamp)$/i;
+const HIDDEN = /^is[A-Z]/;   // isAngle, isLeakageVoltage… cờ "có hỗ trợ" của phần cứng, không có giá trị vận hành → ẩn (vẫn còn trong JSON thô)
 const withEpoch = (k: string, v: unknown): string => (typeof v === 'number' && EPOCH.test(k) && v > 1e11 && v < 4e12 ? `${v} (${new Date(v).toLocaleString()})` : cell(v));
 
 /** Mọi trường của một gói: giá trị đơn thành bảng khoá–giá trị; mảng đối tượng (lcuData, lampStatus…) thành bảng con. */
-function Fields({ data }: { data: Record<string, unknown> }) {
+function Fields({ data: all }: { data: Record<string, unknown> }) {
+  const data = Object.fromEntries(Object.entries(all).filter(([k]) => !HIDDEN.test(k)));
   const scalars = Object.entries(data).filter(([, v]) => !(Array.isArray(v) && v.length && typeof v[0] === 'object') && !(v && typeof v === 'object' && !Array.isArray(v)));
   const lists = Object.entries(data).filter(([, v]) => Array.isArray(v) && v.length && typeof v[0] === 'object');
   const objs = Object.entries(data).filter(([, v]) => v && typeof v === 'object' && !Array.isArray(v));
   return <>
     <table className="kv"><tbody>{scalars.map(([k, v]) => <tr key={k}><td>{k}</td><td>{withEpoch(k, v)}{k === 'act' && typeof v === 'number' && ACT_HINT[v] ? ` (≈ ${ACT_HINT[v]})` : ''}</td></tr>)}
       {objs.map(([k, v]) => <tr key={k}><td>{k}</td><td>{JSON.stringify(v)}</td></tr>)}</tbody></table>
-    {lists.map(([k, v]) => { const rows = v as Array<Record<string, unknown>>, cols = [...new Set(rows.flatMap(r => Object.keys(r)))];
+    {lists.map(([k, v]) => { const rows = v as Array<Record<string, unknown>>, cols = [...new Set(rows.flatMap(r => Object.keys(r)))].filter(c => !HIDDEN.test(c));
       return <div key={k} className="scroll" style={{ marginTop: 6 }}><div className="res">{k} ({rows.length})</div><table><thead><tr>{cols.map(c => <th key={c}>{c}</th>)}</tr></thead>
         <tbody>{rows.map((r, i) => <tr key={i}>{cols.map(c => <td key={c}>{withEpoch(c, r[c])}</td>)}</tr>)}</tbody></table></div>; })}
   </>;
@@ -40,6 +42,7 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
   const [msg, setMsg] = useState<{ text: string; kind: '' | 'good' | 'bad' }>({ text: '', kind: '' });
   const [rest, setRest] = useState<{ raw: Record<string, unknown> | null; err: string; at: number } | null>(null);
   const [rawOpen, setRawOpen] = useState(false);
+  const [pend, setPend] = useState<{ kind: LcuQuery; sentAt: number } | null>(null);   // đang chờ phản hồi realtime của lệnh hỏi
   const [histOpen, setHistOpen] = useState(false), [days, setDays] = useState(1);
   const [hist, setHist] = useState<{ state: 'idle' | 'loading' | 'ok' | 'err'; rows: Measurement[]; err: string }>({ state: 'idle', rows: [], err: '' });
   const [busy, setBusy] = useState(false);
@@ -66,7 +69,7 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
   // Mở LCU khác / đổi kênh: đọc ngay, rồi tự làm mới mỗi 20 giây (im lặng, không nháy "Waiting....")
   useEffect(() => {
     alive.current = true;
-    setMsg({ text: '', kind: '' }); setHistOpen(false); setHist({ state: 'idle', rows: [], err: '' });
+    setMsg({ text: '', kind: '' }); setPend(null); setHistOpen(false); setHist({ state: 'idle', rows: [], err: '' });
     setRest(null); void refresh();
     const id = window.setInterval(() => void refresh(), 20000);
     return () => { alive.current = false; clearInterval(id); timers.current.forEach(clearTimeout); timers.current = []; };
@@ -78,6 +81,16 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
     catch (x) { if (alive.current) setHist({ state: 'err', rows: [], err: (x as Error).message }); }
   }, [days]);
   useEffect(() => { if (histOpen) void loadHist(); }, [histOpen, loadHist]);
+
+  // Xong lệnh hỏi = đã nhận khung phản hồi MỚI hơn lúc gửi: queryTime → lcu/queryTime; queryStatus/queryData → lampControl/unicastStatus (status Y = đèn trả lời, N = không).
+  useEffect(() => {
+    if (!pend || !live?.packets) return;
+    const pk = live.packets[pend.kind === 'queryTime' ? 'lcu/queryTime' : 'lampControl/unicastStatus'];
+    if (!pk || pk.at < pend.sentAt) return;
+    const st = pk.data.status, ok = pend.kind === 'queryTime' ? st === undefined || Number(st) === 1 : st === 'Y';
+    setMsg(ok ? { text: `✔ ${QUERY_NAMES[pend.kind]} xong lúc ${clock(pk.at)} — xem Thông số vận hành bên dưới.`, kind: 'good' } : { text: `✖ ${QUERY_NAMES[pend.kind]}: thiết bị báo không thành công (status ${cell(st)}) lúc ${clock(pk.at)}.`, kind: 'bad' });
+    setPend(null);
+  }, [live?.packets, pend]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   async function send(cmd: LampCommand) {
     const what = `${NAMES[cmd]}${cmd === 'dimming' ? ' ' + dim + '%' : ''}`;
@@ -97,8 +110,14 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
     if (!confirm(`Gửi lệnh THẬT xuống đèn?\n\n${QUERY_NAMES[kind]}\nLCU: ${lcu.uid}${kind === 'queryTime' ? '' : `\nĐèn/kênh: ${num}`}`)) return;
     setBusy(true); setMsg({ text: `${QUERY_NAMES[kind]}: đang gửi…`, kind: '' });
     try {
+      const sentAt = Date.now();
       await queryLcu(kind, lcu, num);
-      setMsg({ text: `${QUERY_NAMES[kind]}: server đã nhận lệnh (${new Date().toLocaleTimeString()}) — chờ phản hồi realtime vài giây`, kind: 'good' });
+      setMsg({ text: `${QUERY_NAMES[kind]}: đã gửi, đang chờ thiết bị phản hồi…`, kind: '' });
+      setPend({ kind, sentAt });
+      timers.current.push(window.setTimeout(() => setPend(p => {   // quá 30 giây không có phản hồi
+        if (p && p.sentAt === sentAt) setMsg({ text: `${QUERY_NAMES[kind]}: chưa nhận phản hồi sau 30 giây (thiết bị có thể không trả lời).`, kind: 'bad' });
+        return p && p.sentAt === sentAt ? null : p;
+      }), 30000));
     } catch (x) { setMsg({ text: (x as Error).message, kind: 'bad' }); }
     setBusy(false);
   }
