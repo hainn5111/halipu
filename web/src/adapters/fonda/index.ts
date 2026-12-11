@@ -297,14 +297,15 @@ function childrenOfType(projectId: string, type: number): Promise<DeviceItem[]> 
   return p;
 }
 /** Thiết bị đang gắn vào một RTU, theo loại (chỉ đọc; khớp `rtuId`/`cuid` của device/queryDevicePage). `scanned` = số thiết bị đã duyệt, `withLink` = số có rtuId/cuid (để chẩn đoán khi rỗng). */
-export async function rtuChildren(projectId: string, rtu: { id: string; uid: string }): Promise<{ groups: Array<{ label: string; items: DeviceItem[] }>; scanned: number; withLink: number; keys: string[] }> {
+export async function rtuChildren(projectId: string, rtu: { id: string; uid: string }): Promise<{ groups: Array<{ label: string; items: DeviceItem[] }>; scanned: number; withLink: number; keys: string[]; higher: string[] }> {
   const types = await listDeviceTypes(projectId), has = (v: number) => types.some(t => t.value === v);
-  const groups: Array<{ label: string; items: DeviceItem[] }> = []; let scanned = 0, withLink = 0, keys: string[] = [];
+  const groups: Array<{ label: string; items: DeviceItem[] }> = []; let scanned = 0, withLink = 0, keys: string[] = [], higher = new Set<string>();
   for (const k of RTU_CHILD_KINDS) if (has(k.type)) {
     const all = await childrenOfType(projectId, k.type);
     if (!keys.length && all[0]) keys = Object.keys(all[0].raw);
+    for (const d of all) if (higher.size < 4 && d.raw.higherDevice != null && d.raw.higherDevice !== '') higher.add(JSON.stringify(d.raw.higherDevice).slice(0, 120));
     scanned += all.length; withLink += all.filter(d => d.raw.rtuId || d.raw.cuid).length;
     groups.push({ label: k.label, items: devicesOfRtu(all, rtu) });
   }
-  return { groups, scanned, withLink, keys };
+  return { groups, scanned, withLink, keys, higher: [...higher] };
 }

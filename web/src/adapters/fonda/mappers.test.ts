@@ -191,5 +191,6 @@ describe('devicesOfRtu', () => {
   const R = { id: 'R1', uid: '0F1024300215' };
   it('khớp theo rtuId', () => expect(devicesOfRtu([d('a', { rtuId: 'R1' }), d('b', { rtuId: 'R2' }), d('c'), d('e', { rtuId: null })], R).map(x => x.id)).toEqual(['a']));
   it('khớp theo cuid, bỏ số 0 đầu và hoa/thường', () => expect(devicesOfRtu([d('a', { cuid: '00000f1024300215' }), d('b', { cuid: '0F9' })], R).map(x => x.id)).toEqual(['a']));
+  it('khớp theo higherDevice (chuỗi hoặc object chứa id/uid của RTU)', () => expect(devicesOfRtu([d('a', { higherDevice: '69ba5009c9da' + 'X' }), d('b', { higherDevice: { deviceId: 'R1' } }), d('c', { higherDevice: '0f1024300215' }), d('e', { higherDevice: 'khac' })], R).map(x => x.id)).toEqual(['b', 'c']));
   it('RTU không có id/uid → không khớp thiết bị chưa gắn', () => expect(devicesOfRtu([d('a'), d('b', { rtuId: '', cuid: '' })], { id: '', uid: '' })).toEqual([]));
 });

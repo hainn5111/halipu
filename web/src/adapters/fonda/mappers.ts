@@ -241,5 +241,10 @@ const hexKey = (v: unknown) => (typeof v === 'string' ? v.replace(/^0+/, '').toU
  *  uid bị đệm/cắt số 0 đầu nên so sánh bỏ số 0 đầu, không phân biệt hoa thường). Khớp một trong hai là đủ. */
 export function devicesOfRtu(items: DeviceItem[], rtu: { id: string; uid?: string }): DeviceItem[] {
   const uid = hexKey(rtu.uid);
-  return items.filter(d => (!!rtu.id && d.raw.rtuId === rtu.id) || (!!uid && hexKey(d.raw.cuid) === uid));
+  const higher = (d: DeviceItem) => { const h = d.raw.higherDevice; if (h == null || h === '') return ''; return (typeof h === 'string' ? h : JSON.stringify(h)).toLowerCase(); };
+  return items.filter(d => {
+    if ((!!rtu.id && d.raw.rtuId === rtu.id) || (!!uid && hexKey(d.raw.cuid) === uid)) return true;
+    const h = higher(d);   // `higherDevice` = thiết bị cấp trên (danh sách thiết bị không có rtuId): chứa id hoặc uid của RTU
+    return !!h && ((!!rtu.id && h.includes(rtu.id.toLowerCase())) || (!!uid && h.includes(rtu.uid!.toLowerCase())));
+  });
 }
