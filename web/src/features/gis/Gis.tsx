@@ -91,16 +91,36 @@ export default function Gis() {
 
   useEffect(() => { draw.current(); }, [mode]);   // đổi chế độ: vẽ/ẩn LCU
 
-  useEffect(() => {   // RTU (chế độ Thiết bị) hoặc cột (chế độ Cột)
+  const pickedRef = useRef<MapDevice | null>(null); pickedRef.current = picked;
+  const redrawExtra = useRef<() => void>(() => undefined);
+  useEffect(() => {   // RTU (chế độ Thiết bị) hoặc cột (chế độ Cột): gom cụm như LCU, chỉ vẽ phần trong khung nhìn
     const m = map.current, g = extra.current; if (!m || !g) return;
-    g.clearLayers();
     const list = mode === 'pole' ? poles : rtus, st = mode === 'pole' ? POLE_STYLE : RTU_STYLE, cv = L.canvas({ padding: 0.5 });
-    for (const d of list) {
-      const tip = `${mode === 'pole' ? 'Cột' : 'RTU'}: ${d.name || d.uid}${d.code ? ` (${d.code})` : ''}${d.model ? ` · ${d.model}` : ''}${d.address ? ` · ${d.address}` : ''}`;
-      L.circleMarker([d.lat, d.lng], { renderer: cv, fillOpacity: 0.95, ...st }).bindTooltip(tip).on('click', () => { select(null); setPicked(d); }).addTo(g);
-    }
-    if (mode === 'pole' && list.length) { m.fitBounds(list.map(d => [d.lat, d.lng] as L.LatLngTuple), { padding: [40, 40], maxZoom: 18 }); }
+    const byId = new Map(list.map(d => [d.id, d])), idx = buildIndex(list.map(d => ({ uid: d.id, name: d.name, lat: d.lat, lng: d.lng })));
+    const render = () => {
+      g.clearLayers();
+      const bb = m.getBounds().pad(0.15);
+      for (const f of clustersIn(idx, [bb.getWest(), bb.getSouth(), bb.getEast(), bb.getNorth()], m.getZoom())) {
+        const [lng, lat] = f.geometry.coordinates as [number, number], pr = f.properties as { cluster?: boolean; cluster_id?: number; point_count?: number; uid?: string };
+        if (pr.cluster) {
+          const n = pr.point_count ?? 0, size = n > 1000 ? 46 : n > 100 ? 40 : 34, bg = mode === 'pole' ? '#94a3b8cc' : '#38bdf8cc';
+          L.marker([lat, lng], { icon: L.divIcon({ className: '', iconSize: [size, size], html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${bg};border:2px solid #0f172a;color:#111;font:700 12px sans-serif;display:flex;align-items:center;justify-content:center">${n >= 1000 ? Math.round(n / 100) / 10 + 'k' : n}</div>` }) })
+            .on('click', () => m.flyTo([lat, lng], Math.min(idx.getClusterExpansionZoom(pr.cluster_id!), 18))).addTo(g);
+          continue;
+        }
+        const d = byId.get(pr.uid!); if (!d) continue;
+        const tip = `${mode === 'pole' ? 'Cột' : 'RTU'}: ${d.name || d.uid}${d.code ? ` (${d.code})` : ''}${d.model ? ` · ${d.model}` : ''}${d.address ? ` · ${d.address}` : ''}`;
+        L.circleMarker([lat, lng], { renderer: cv, fillOpacity: 0.95, ...st }).bindTooltip(tip).on('click', () => { select(null); setPicked(d); }).addTo(g);
+      }
+      const p = pickedRef.current;   // vòng đánh dấu cột/RTU đang chọn (vẽ trên cùng, không bị gom vào cụm)
+      if (p && byId.has(p.id)) L.circleMarker([p.lat, p.lng], { renderer: cv, interactive: false, fill: false, color: '#ef4444', weight: 4, radius: st.radius + 7 }).addTo(g);
+    };
+    redrawExtra.current = render;
+    m.on('moveend', render); render();
+    if (mode === 'pole' && list.length) m.fitBounds(list.map(d => [d.lat, d.lng] as L.LatLngTuple), { padding: [40, 40], maxZoom: 18 });
+    return () => { m.off('moveend', render); redrawExtra.current = () => undefined; g.clearLayers(); };
   }, [mode, rtus, poles, select]);
+  useEffect(() => { redrawExtra.current(); }, [picked]);
 
   useEffect(() => { setPicked(null); }, [mode]);
   useEffect(() => { if (selectedUid) setPicked(null); }, [selectedUid]);
