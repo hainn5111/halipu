@@ -140,8 +140,7 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
       <div className={`res ${msg.kind}`}>{msg.text}</div>
       <h3>Truy vấn thiết bị</h3>
       <div className="c"><button disabled={busy} onClick={() => void ask('queryStatus')} title="lampControl/unicast/queryStatus">Query Status</button>
-        <button disabled={busy} onClick={() => void ask('queryData')} title="lampControl/unicast/queryData">Query Data</button>
-        <button disabled={busy} onClick={() => void ask('queryTime')} title="deviceControl/queryTime">Query Time</button></div>
+        <button disabled={busy} onClick={() => void ask('queryData')} title="lampControl/unicast/queryData">Query Data</button></div>
       <div className="res" style={{ marginTop: 4 }}>Đèn/kênh dùng ô ở mục Điều khiển. Kết quả về qua realtime, xem bên dưới.</div>
       <h3>Thông số vận hành · đèn {num}</h3>
       {rtStatus !== 'authed' && <div className="res">Realtime chưa sẵn sàng — kết quả Query sẽ không hiện; xem chỉ báo trên thanh trên cùng.</div>}
