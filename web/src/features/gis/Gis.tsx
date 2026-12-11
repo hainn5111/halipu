@@ -9,6 +9,7 @@ import { PREVIEW_TOOLS } from '../../core/flags';
 import { useLcus } from '../../core/store';
 import LcuPanel from '../lcu-panel/LcuPanel';
 import DevicePanel from './DevicePanel';
+import type { DeviceItem } from '../../core/types';
 import { loadMapDevices, type MapDevice } from './mapDevices';
 
 type Mode = 'device' | 'pole';
@@ -22,24 +23,24 @@ export default function Gis() {
   const { lcus, status, progress, error, selectedUid, load, select } = useLcus();
   const el = useRef<HTMLDivElement>(null), map = useRef<L.Map | null>(null), layer = useRef<L.LayerGroup | null>(null);
   const markers = useRef(new Map<string, L.CircleMarker>()), canvas = useRef<L.Canvas | null>(null), index = useRef<Index | null>(null), draw = useRef<() => void>(() => undefined);
-  const [q, setQ] = useState('');
   const fitted = useRef(false);
-  const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<Mode>('device');
   const [rtus, setRtus] = useState<MapDevice[]>([]), [poles, setPoles] = useState<MapDevice[]>([]);
   const [extraErr, setExtraErr] = useState('');
   const [picked, setPicked] = useState<MapDevice | null>(null);
-  const extra = useRef<L.LayerGroup | null>(null);
+  const extra = useRef<L.LayerGroup | null>(null), links = useRef<L.LayerGroup | null>(null);
+  const [rtuLcus, setRtuLcus] = useState<DeviceItem[]>([]);
   const [pidText, setPidText] = useState(fixedSource ? config().projectId : '');
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {   // RTU / cột: nạp lần đầu khi cần
     const kind = mode === 'pole' ? 'pole' : 'rtu', have = kind === 'pole' ? poles.length : rtus.length;
     if (have) return;
+    if (kind === 'rtu' && (status === 'idle' || status === 'loading')) return;   // chế độ Thiết bị: LCU tải xong danh sách rồi mới tải RTU (không tranh kết nối)
     let live = true; setExtraErr('');
     loadMapDevices(kind).then(r => { if (live) (kind === 'pole' ? setPoles : setRtus)(r); }).catch(e => { if (live) setExtraErr((e as Error).message); });
     return () => { live = false; };
-  }, [mode]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode, status === 'idle' || status === 'loading']);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const selRef = useRef<string | null>(null); selRef.current = selectedUid;
   const lcusRef = useRef(lcus); lcusRef.current = lcus;
@@ -48,8 +49,10 @@ export default function Gis() {
   useEffect(() => {   // bản đồ: tạo 1 lần; vẽ lại cụm/điểm khi kéo/phóng
     const m = L.map(el.current!, { preferCanvas: true }).setView([16, 106], 5);
     tileLayer().addTo(m);
+    links.current = L.layerGroup().addTo(m);   // đường nối RTU–LCU: tạo trước để nằm dưới các chấm
     layer.current = L.layerGroup().addTo(m); extra.current = L.layerGroup().addTo(m); map.current = m;
     canvas.current = L.canvas({ padding: 0.5 });
+    m.on('click', () => { select(null); setPicked(null); });   // bấm vào khoảng trống: đóng khung thông tin
     const render = () => {
       const g = layer.current, idx = index.current; if (!g) return;
       g.clearLayers(); markers.current.clear();
@@ -66,7 +69,7 @@ export default function Gis() {
           continue;
         }
         const uid = pr.uid!, on = uid === selRef.current; if (on) selDrawn = true;
-        const mk = L.circleMarker([lat, lng], { renderer: canvas.current!, fillOpacity: 0.95, ...(on ? SEL : BASE) }).bindTooltip(pr.name || uid).on('click', () => select(uid));
+        const mk = L.circleMarker([lat, lng], { renderer: canvas.current!, bubblingMouseEvents: false, fillOpacity: 0.95, ...(on ? SEL : BASE) }).bindTooltip(pr.name || uid).on('click', () => select(uid));
         mk.addTo(g); markers.current.set(uid, mk); if (on) mk.bringToFront();
       }
       void selDrawn;
@@ -95,7 +98,7 @@ export default function Gis() {
   const redrawExtra = useRef<() => void>(() => undefined);
   useEffect(() => {   // RTU (chế độ Thiết bị) hoặc cột (chế độ Cột): gom cụm như LCU, chỉ vẽ phần trong khung nhìn
     const m = map.current, g = extra.current; if (!m || !g) return;
-    const list = mode === 'pole' ? poles : rtus, st = mode === 'pole' ? POLE_STYLE : RTU_STYLE, cv = L.canvas({ padding: 0.5 });
+    const list = mode === 'pole' ? poles : rtus, st = mode === 'pole' ? POLE_STYLE : RTU_STYLE, cv = canvas.current ?? L.canvas({ padding: 0.5 });   // CÙNG canvas với LCU: hai canvas chồng nhau thì lớp trên nuốt click của lớp dưới
     const byId = new Map(list.map(d => [d.id, d])), idx = buildIndex(list.map(d => ({ uid: d.id, name: d.name, lat: d.lat, lng: d.lng })));
     const render = () => {
       g.clearLayers();
@@ -110,7 +113,7 @@ export default function Gis() {
         }
         const d = byId.get(pr.uid!); if (!d) continue;
         const tip = `${mode === 'pole' ? 'Cột' : 'RTU'}: ${d.name || d.uid}${d.code ? ` (${d.code})` : ''}${d.model ? ` · ${d.model}` : ''}${d.address ? ` · ${d.address}` : ''}`;
-        L.circleMarker([lat, lng], { renderer: cv, fillOpacity: 0.95, ...st }).bindTooltip(tip).on('click', () => { select(null); setPicked(d); }).addTo(g);
+        L.circleMarker([lat, lng], { renderer: cv, bubblingMouseEvents: false, fillOpacity: 0.95, ...st }).bindTooltip(tip).on('click', () => { select(null); setPicked(d); }).addTo(g);
       }
       const p = pickedRef.current;   // vòng đánh dấu cột/RTU đang chọn (vẽ trên cùng, không bị gom vào cụm)
       if (p && byId.has(p.id)) L.circleMarker([p.lat, p.lng], { renderer: cv, interactive: false, fill: false, color: '#ef4444', weight: 4, radius: st.radius + 7 }).addTo(g);
@@ -122,7 +125,21 @@ export default function Gis() {
   }, [mode, rtus, poles, select]);
   useEffect(() => { redrawExtra.current(); }, [picked]);
 
+  useEffect(() => {   // đường nối từ RTU đang chọn tới các LCU của nó
+    const g = links.current, m = map.current; if (!g || !m) return;
+    g.clearLayers();
+    if (!picked || mode !== 'device' || !rtuLcus.length) return;
+    const byUid = new Map(lcus.map(l => [l.uid, l])), pts: L.LatLngTuple[] = [[picked.lat, picked.lng]];
+    for (const x of rtuLcus) {
+      const o = byUid.get(x.uid), lat = x.lat ?? o?.lat, lng = x.lng ?? o?.lng; if (lat === undefined || lng === undefined) continue;
+      L.polyline([[picked.lat, picked.lng], [lat, lng]], { renderer: canvas.current ?? undefined, interactive: false, color: '#38bdf8', weight: 2, opacity: 0.85, dashArray: '6 5' }).addTo(g);
+      pts.push([lat, lng]);
+    }
+    if (pts.length > 1) m.fitBounds(pts, { padding: [60, 60], maxZoom: 18 });
+  }, [picked, rtuLcus, mode]);   // eslint-disable-line react-hooks/exhaustive-deps (lcus: chỉ để tra toạ độ, không vẽ lại mỗi lần toạ độ về)
+
   useEffect(() => { setPicked(null); }, [mode]);
+  useEffect(() => { setRtuLcus([]); }, [picked]);
   useEffect(() => { if (selectedUid) setPicked(null); }, [selectedUid]);
 
   useEffect(() => {   // chọn LCU: viền đỏ; nếu đang nằm trong cụm thì phóng tới điểm (moveend sẽ vẽ điểm lẻ)
@@ -132,8 +149,6 @@ export default function Gis() {
     if (mk) { m.panTo(mk.getLatLng()); return; }
     const l = lcusRef.current.find(x => x.uid === selectedUid); if (l && l.lat !== undefined && l.lng !== undefined) m.setView([l.lat, l.lng], Math.max(m.getZoom(), 17));
   }, [selectedUid]);
-
-  const list = useMemo(() => { const t = q.trim().toLowerCase(); return (t ? lcus.filter(l => `${l.name} ${l.uid} ${l.code}`.toLowerCase().includes(t)) : lcus); }, [lcus, q]);
 
   const sel = lcus.find(l => l.uid === selectedUid);
   return (
@@ -152,23 +167,11 @@ export default function Gis() {
         {extraErr && <div className="empty bad">{extraErr}</div>}
         {mode === 'device' && <small style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}><span style={{ color: '#f59e0b' }}>●</span> LCU ({lcus.filter(l => l.lat !== undefined).length}) · <span style={{ color: '#38bdf8' }}>●</span> RTU ({rtus.length})</small>}
         {mode === 'pole' && <small style={{ display: 'block', color: 'var(--muted)', marginBottom: 4 }}><span style={{ color: '#94a3b8' }}>●</span> Cột ({poles.length})</small>}
-        {mode === 'device' && <button id="ddb" onClick={() => setOpen(o => !o)}>Danh sách LCU ({lcus.length}) ▾</button>}
-        {mode === 'device' && open && <div className="menu">
-          {status === 'loading' && <div className="empty">{progress || 'Đang tải…'}</div>}
-          {status === 'error' && <div className="empty bad">{error}</div>}
-          <input style={{ width: '100%', boxSizing: 'border-box', margin: '4px 0' }} placeholder="Lọc theo tên / UID / mã…" value={q} onChange={e => setQ(e.target.value)} />
-          {list.slice(0, 100).map(l => (
-            <div key={l.uid} className={'it' + (l.lat === undefined ? ' nogeo' : '') + (l.uid === selectedUid ? ' sel' : '')}
-              onClick={() => { select(l.uid); setOpen(false); }}>
-              <b>{l.name || l.uid}</b>
-              <small>{l.code || l.lcuId} · {l.lat !== undefined ? `${l.lat.toFixed(5)}, ${l.lng!.toFixed(5)}` : 'chưa có toạ độ'}</small>
-            </div>
-          ))}
-          {list.length > 100 && <div className="empty">Hiển thị 100/{list.length} — gõ để lọc.</div>}
-        </div>}
+        {mode === 'device' && status === 'loading' && <div className="empty">{progress || 'Đang tải LCU…'}</div>}
+        {mode === 'device' && status === 'error' && <div className="empty bad">{error}</div>}
       </div>
       {mode === 'device' && sel && <LcuPanel lcu={sel} onClose={() => select(null)} />}
-      {picked && <DevicePanel d={picked} kind={mode === 'pole' ? 'pole' : 'rtu'} onClose={() => setPicked(null)} />}
+      {picked && <DevicePanel d={picked} kind={mode === 'pole' ? 'pole' : 'rtu'} onClose={() => setPicked(null)} onLcus={setRtuLcus} onPickLcu={l => { const x = lcus.find(y => y.uid === l.uid || y.lcuId === l.id); if (x) select(x.uid); }} />}
     </div>
   );
 }

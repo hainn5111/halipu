@@ -81,3 +81,4 @@ export interface PoleLinks {
   /** Thiết bị khác gắn trên cột, theo loại (camera, sensor, wifi…). */
   others: Array<{ kind: string; items: Array<{ name: string }> }>;
 }
+

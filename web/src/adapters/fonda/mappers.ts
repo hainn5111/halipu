@@ -100,15 +100,14 @@ export function mapDeviceRow(r: Rec): DeviceItem | null {
   return { id, uid, name: str(r.deviceName), code: str(r.deviceCode), typeValue: num(r.deviceTypeValue) ?? num(r.superDeviceType) ?? -1, model: str(r.deviceModelName), status: num(r.deviceStatus), ...(validGeo(g) ? g : {}), address: str(r.geographicAddress), raw: r };
 }
 
-export type DeviceCat = 'lcu' | 'rtu' | 'gateway' | 'smartbox' | 'sensor' | 'meter' | 'camera' | 'other';
+export type DeviceCat = 'lcu' | 'gateway' | 'smartbox' | 'sensor' | 'meter' | 'camera' | 'other';
 
 /** Phân loại theo TÊN loại thiết bị Fonda (chưa biết chắc deviceTypeValue). Không khớp → 'other'. */
 export function categoryOf(typeName: string): DeviceCat {
   const n = typeName.toLowerCase();
   if (/lcu/.test(n)) return 'lcu';
   if (/smart ?box/.test(n)) return 'smartbox';
-  if (/gateway|concentrator/.test(n)) return 'gateway';
-  if (/rtu/.test(n)) return 'rtu';
+  if (/gateway|concentrator|rtu/.test(n)) return 'gateway';   // RTU = Gateway + Concentrator: một nhóm, một tab
   if (/sensor|thermo|tilt|lux|immer|temperature/.test(n)) return 'sensor';
   if (/meter/.test(n)) return 'meter';
   if (/camera/.test(n)) return 'camera';
@@ -235,4 +234,12 @@ export function lcuSpec(config: Record<string, unknown>): LcuSpec {
 export function toCsv(cols: string[], rows: Array<Array<unknown>>): string {
   const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   return '﻿' + [cols.map(q).join(','), ...rows.map(r => r.map(q).join(','))].join('\n');
+}
+
+/** lcuRoute/queryLcuByRtuId → LCU gắn vào RTU (dùng lại mapDeviceRow; bỏ hàng thiếu id/uid). Thiếu loại thì coi là LCU (2). */
+export function mapRtuLcuRows(rows: unknown): DeviceItem[] {
+  if (!Array.isArray(rows)) return [];
+  const out: DeviceItem[] = [];
+  for (const r of rows) { if (!r || typeof r !== 'object') continue; const m = mapDeviceRow(r as Rec); if (m) out.push({ ...m, typeValue: m.typeValue < 0 ? 2 : m.typeValue }); }
+  return out;
 }

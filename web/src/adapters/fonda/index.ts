@@ -5,7 +5,7 @@ import type { PoleLinks, DeviceItem, DeviceModel, DeviceType, LampCommand, Light
 import { WRITE_ENABLED } from '../../core/flags';
 import { lcuDeleteBody, supplyLinkBody, deviceIdsBody, rtuLinkBody, kmDetectSaveBody, meterSaveBody, rtuSaveBody, smartBoxSaveBody, modelCloneBody, modelUpdateBody, modelIdsBody, poleTypeSaveBody, poleTypeUpdateBody, poleTypeIdsBody, type PoleTypeIn, type ProtoIn, lcuIdsBody, lcuModelCreateBody, lcuSaveBody, modelCreateBody, poleIdsBody, poleUpdateBody, type GroupInput } from './writeBodies';
 import { fetchPages } from './paging';
-import { lcuSlotCount, mapLcuLamps, mapPoleLinks, mapTypeProtocols, mapFunctions, mapPoleTypes, mapDictionary, type DictItem, type PoleType, mapModels, mapDeviceRow, mapDeviceTypes, mapLight, mapListRow, mapPageRow, mapTrend, mergeLcus, applyGeo, pickGeo, ratedPowerOf, validGeo, type LcuRow } from './mappers';
+import { lcuSlotCount, mapLcuLamps, mapPoleLinks, mapRtuLcuRows, mapTypeProtocols, mapFunctions, mapPoleTypes, mapDictionary, type DictItem, type PoleType, mapModels, mapDeviceRow, mapDeviceTypes, mapLight, mapListRow, mapPageRow, mapTrend, mergeLcus, applyGeo, pickGeo, ratedPowerOf, validGeo, type LcuRow } from './mappers';
 
 const PID_KEY = 'pid';
 
@@ -32,7 +32,13 @@ async function discoverProjectId(): Promise<string> {
 }
 
 /** Tất cả projectId (dự án cha + con). Có projectId cố định trong cấu hình thì dùng đúng nó. */
-export async function projectIds(): Promise<string[]> {
+let pidsMemo: { key: string; p: Promise<string[]> } | null = null;   // nhiều màn hình/tác vụ cùng hỏi lúc mở trang → chỉ dò 1 lần (lỗi thì bỏ nhớ để thử lại)
+export function projectIds(): Promise<string[]> {
+  const key = config().projectId || '';
+  if (!pidsMemo || pidsMemo.key !== key) { const p = discoverProjectIds(); pidsMemo = { key, p }; p.catch(() => { if (pidsMemo?.p === p) pidsMemo = null; }); }
+  return pidsMemo.p;
+}
+async function discoverProjectIds(): Promise<string[]> {
   const fixed = parseProjectIds(config().projectId); if (fixed.length) return fixed;   // có thể ghim nhiều ID (cách nhau dấu phẩy)
   const first = await discoverProjectId();
   const ids = new Set<string>([first]);
@@ -281,3 +287,16 @@ export { lcuDeleteBody, supplyLinkBody };
 /** Xoá LCU với body tuỳ ý (otype do người dùng chọn / sửa JSON). */
 export const sendLcuDeleteBody = (projectId: string, body: Record<string, unknown>) => { assertWrite(); return call('POST', 'lcuActor/delete', { projectId, body }); };
 export const sendLcuDelete = (projectId: string, lcuId: string) => { assertWrite(); return call('POST', 'lcuActor/delete', { projectId, body: lcuDeleteBody([lcuId]) }); };
+
+/** LCU đang gắn vào một RTU (chỉ đọc; lcuRoute/queryLcuByRtuId — API duy nhất trả đúng, đã thử với dữ liệu thật).
+ *  Fonda chặn gọi dồn ("Do not submit repeatedly", code -1) → các trang đọc tuần tự, cách nhau; gặp lỗi đó thì chờ rồi thử lại 1 lần. */
+export async function rtuLcus(projectId: string, rtuId: string): Promise<DeviceItem[]> {
+  const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+  const page = async (current: number) => {
+    const get = () => call<{ records?: Array<Record<string, unknown>>; pages?: number }>('POST', 'lcuRoute/queryLcuByRtuId', { projectId, body: { projectId, current, size: 100, rtuId } });
+    try { return await get(); } catch (e) { if (!/submit repeatedly/i.test((e as Error).message)) throw e; await sleep(2500); return get(); }
+  };
+  const rows: Array<Record<string, unknown>> = []; let cur = 1, pages = 1;
+  do { const d = await page(cur); rows.push(...(d?.records || [])); pages = d?.pages || 1; cur++; if (cur <= pages) await sleep(1200); } while (cur <= pages && cur < 50);
+  return mapRtuLcuRows(rows);
+}

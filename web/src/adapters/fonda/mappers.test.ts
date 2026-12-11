@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lcuSpec, channelRows, lcuSlotCount, mapLcuLamps, mapPoleLinks, categoryOf, configEntries, mapModels, mapTypeProtocols, mapFunctions, safeJson, mapPoleTypes, mapDictionary, mapDeviceRow, mapDeviceTypes, mapLight, mapListRow, mapPageRow, mapTrend, mergeLcus, pickGeo, ratedPowerOf, toCsv, validGeo } from './mappers';
-import { applyGeo } from './mappers';
+import { applyGeo, mapRtuLcuRows } from './mappers';
 import { fetchPages } from './paging';
 
 describe('pickGeo / validGeo', () => {
@@ -53,7 +53,7 @@ describe('thiết bị khác', () => {
 describe('phân loại & lamp/pole', () => {
   it('categoryOf theo tên loại', () => {
     expect(categoryOf('LCU')).toBe('lcu'); expect(categoryOf('Solar LCU')).toBe('lcu'); expect(categoryOf('SmartBox')).toBe('smartbox');
-    expect(categoryOf('Gateway')).toBe('gateway'); expect(categoryOf('RTU')).toBe('rtu'); expect(categoryOf('Tilt Sensor')).toBe('sensor');
+    expect(categoryOf('Gateway')).toBe('gateway'); expect(categoryOf('RTU')).toBe('gateway'); expect(categoryOf('Concentrator/RTU')).toBe('gateway'); expect(categoryOf('Tilt Sensor')).toBe('sensor');
     expect(categoryOf('Meter')).toBe('meter'); expect(categoryOf('Camera')).toBe('camera'); expect(categoryOf('Power Box')).toBe('other');
   });
   it('Lamps / Lamp Pole rơi vào other', () => { expect(categoryOf('Lamps')).toBe('other'); expect(categoryOf('Lamp Pole')).toBe('other'); });
@@ -184,4 +184,13 @@ describe('fetchPages', () => {
   it('không còn trần 99 trang', async () => {
     let n = 0; const rows = await fetchPages<number>(async () => { n++; return { records: [1], pages: 250 }; }, undefined, 16); expect(n).toBe(250); expect(rows).toHaveLength(250);
   });
+});
+
+describe('mapRtuLcuRows', () => {
+  it('đọc LCU của RTU, bỏ hàng thiếu id/uid, mặc định loại LCU', () => {
+    const r = mapRtuLcuRows([{ deviceId: 'a', uid: 'U1', deviceName: 'L1', deviceModelName: 'M', lat: 10, lng: 106 }, { deviceId: 'b', uid: 'U2' }, {}, null]);
+    expect(r.map(x => x.id)).toEqual(['a', 'b']);
+    expect(r[0].lat).toBe(10); expect(r[1].typeValue).toBe(2);
+  });
+  it('không phải mảng → rỗng', () => expect(mapRtuLcuRows(undefined)).toEqual([]));
 });
