@@ -24,11 +24,11 @@ export default function DevicePanel({ d, kind, onClose }: { d: MapDevice; kind: 
     return () => { live = false; };
   }, [d.id, d.pid, kind]);
 
-  const rows: Array<[string, unknown]> = [['Loại', kind === 'pole' ? 'Cột đèn' : 'RTU'], ['UID', d.uid], ['Mã', d.code], ['Model', d.model], ['Trạng thái (mã thô)', d.status], ['Địa chỉ', d.address], ['Toạ độ', `${d.lat.toFixed(5)}, ${d.lng.toFixed(5)}`]];
+  const rows: Array<[string, unknown]> = [['Loại', kind === 'pole' ? 'Cột đèn' : 'RTU'], ['Mã', d.code], ['Model', d.model], ['Trạng thái (mã thô)', d.status], ['Địa chỉ', d.address], ['Toạ độ', `${d.lat.toFixed(5)}, ${d.lng.toFixed(5)}`]];
   return (
     <aside className="drawer">
       <button className="x" onClick={onClose}>✕</button>
-      <h2>{d.name || d.uid || d.id}</h2><div className="res">{kind === 'pole' ? 'Cột đèn' : 'RTU'} · id {d.id}</div>
+      <h2>{d.name || d.uid || d.id}</h2>
       <h3>Thông tin</h3>
       <table className="kv"><tbody>{rows.map(([k, v]) => <tr key={k}><td>{k}</td><td>{show(v)}</td></tr>)}</tbody></table>
       {kind === 'pole' && <>
