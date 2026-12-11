@@ -9,7 +9,7 @@ const NAMES: Record<LampCommand, string> = { turnOn: 'BẬT', turnOff: 'TẮT', 
 const fmt = (v: number | undefined) => (v === undefined ? '–' : String(v));
 const clock = (at: number) => new Date(at).toLocaleTimeString();
 
-const QUERY_NAMES: Record<LcuQuery, string> = { queryStatus: 'Query Status', queryData: 'Query Data', queryTime: 'Query Time' };
+const QUERY_NAMES: Record<LcuQuery, string> = { queryStatus: 'Query Dim', queryData: 'Query Data', queryTime: 'Query Time' };
 // Nhãn các khung realtime (đã bắt thật) — chỉ để dễ đọc; tên trường luôn hiển thị nguyên văn như server trả.
 const PACKET_TITLES: Record<string, string> = {
   'lampControl/data': 'Số đo đèn (lampControl/data)', 'lampControl/status': 'Trạng thái đèn (lampControl/status)', 'lampControl/unicastStatus': 'Phản hồi lệnh (lampControl/unicastStatus)',
@@ -104,7 +104,7 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
     [4000, 10000, 20000].forEach(ms => timers.current.push(window.setTimeout(() => void refresh(), ms)));   // đọc lại số đo REST sau lệnh
   }
 
-  // Ba lệnh HỎI tách riêng (như web gốc): Query Status / Query Data / Query Time. Đều gửi xuống đèn thật nên có hộp xác nhận;
+  // Ba lệnh HỎI tách riêng (như web gốc): Query Dim / Query Data / Query Time. Đều gửi xuống đèn thật nên có hộp xác nhận;
   // server chỉ trả "đã nhận", kết quả về qua WebSocket vài giây sau và hiện ở mục Thông số vận hành.
   async function ask(kind: LcuQuery) {
     if (!confirm(`Gửi lệnh THẬT xuống đèn?\n\n${QUERY_NAMES[kind]}\nLCU: ${lcu.uid}${kind === 'queryTime' ? '' : `\nĐèn/kênh: ${num}`}`)) return;
@@ -138,7 +138,7 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
       <div className="c" style={{ marginTop: 8 }}><input className="dim" type="range" min={0} max={100} value={dim} onChange={e => setDim(Number(e.target.value))} /><output>{dim}</output>%<button disabled={busy} onClick={() => void send('dimming')}>Dim</button></div>
       <div className={`res ${msg.kind}`}>{msg.text}</div>
       <h3>Truy vấn thiết bị</h3>
-      <div className="c"><button disabled={busy} onClick={() => void ask('queryStatus')} title="lampControl/unicast/queryStatus">Query Status</button>
+      <div className="c"><button disabled={busy} onClick={() => void ask('queryStatus')} title="lampControl/unicast/queryStatus">Query Dim</button>
         <button disabled={busy} onClick={() => void ask('queryData')} title="lampControl/unicast/queryData">Query Data</button>
         <button disabled={busy} onClick={() => void ask('queryTime')} title="deviceControl/queryTime">Query Time</button></div>
       <div className="res" style={{ marginTop: 4 }}>Đèn/kênh dùng ô ở mục Điều khiển. Kết quả về qua realtime, xem bên dưới.</div>
