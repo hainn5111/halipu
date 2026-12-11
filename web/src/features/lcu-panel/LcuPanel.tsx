@@ -14,10 +14,11 @@ const QUERY_NAMES: Record<LcuQuery, string> = { queryStatus: 'Query Status', que
 const cell = (v: unknown): string => (v === null || v === undefined || v === '' ? '–' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 /** Bảng điều khiển 1 LCU: điều khiển, trạng thái, lịch sử (server). Dùng chung cho GIS và tab LCU. */
 export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => void }) {
-  const [num, setNum] = useState(1), [dim, setDim] = useState(50);
+  const num = 1;   // kênh/đèn: LCU một đèn (ô nhập đã ẩn, không có tác dụng)
+  const [dim, setDim] = useState(50);
   const [msg, setMsg] = useState<{ text: string; kind: '' | 'good' | 'bad' }>({ text: '', kind: '' });
   const [rest, setRest] = useState<{ raw: Record<string, unknown> | null; err: string; at: number } | null>(null);
-  const [rawOpen, setRawOpen] = useState(false);
+  const [rawOpen, setRawOpen] = useState(false), [netRawOpen, setNetRawOpen] = useState(false);
   const [net, setNet] = useState<{ raw: Record<string, unknown> | null; err: string } | null>(null);
   const [pend, setPend] = useState<{ kind: LcuQuery; sentAt: number; baseDtime: string } | null>(null);   // đang chờ phản hồi realtime của lệnh hỏi
   const [histOpen, setHistOpen] = useState(false), [days, setDays] = useState(1);
@@ -48,6 +49,8 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
     alive.current = true;
     setMsg({ text: '', kind: '' }); setPend(null); setHistOpen(false); setHist({ state: 'idle', rows: [], err: '' });
     setRest(null); setNet(null); void refresh();
+    // Vừa mở LCU: đặt thanh dim theo Dim % của bản đo MỚI NHẤT trong lịch sử (energy/getLcuDataTrend)
+    trend(lcu, 1).then(rows => { const dv = rows[0]?.dim; if (alive.current && cur.current.uid === lcu.uid && dv !== undefined) setDim(Math.max(0, Math.min(100, Math.round(dv)))); }).catch(() => undefined);
     lcuNetwork(lcu).then(raw => { if (alive.current && cur.current.uid === lcu.uid) setNet({ raw, err: '' }); }).catch(e => { if (alive.current && cur.current.uid === lcu.uid) setNet({ raw: null, err: (e as Error).message }); });
     const id = window.setInterval(() => void refresh(), 20000);
     return () => { alive.current = false; clearInterval(id); timers.current.forEach(clearTimeout); timers.current = []; };
@@ -136,31 +139,32 @@ export default function LcuPanel({ lcu, onClose }: { lcu: Lcu; onClose: () => vo
       <button className="x" onClick={onClose}>✕</button>
       <h2>{lcu.name || lcu.uid}</h2><div className="res">UID {lcu.uid} · lcuId {lcu.lcuId}</div>
       <h3>Điều khiển</h3>
-      <div className="c"><label>Đèn/kênh <input className="num" type="number" min={1} value={num} onChange={e => setNum(Math.max(1, Number(e.target.value) || 1))} /></label>
-        <button disabled={busy} onClick={() => void send('turnOn')}>Bật</button><button disabled={busy} onClick={() => void send('turnOff')}>Tắt</button></div>
+      <div className="c"><button disabled={busy} onClick={() => void send('turnOn')}>Bật</button><button disabled={busy} onClick={() => void send('turnOff')}>Tắt</button></div>
       <div className="c" style={{ marginTop: 8 }}><input className="dim" type="range" min={0} max={100} value={dim} onChange={e => setDim(Number(e.target.value))} /><output>{dim}</output>%<button disabled={busy} onClick={() => void send('dimming')}>Dim</button></div>
       <div className={`res ${msg.kind}`}>{msg.text}</div>
       <h3>Truy vấn thiết bị</h3>
       <div className="c"><button disabled={busy} onClick={() => void ask('queryStatus')} title="lampControl/unicast/queryStatus">Query Status</button>
         <button disabled={busy} onClick={() => void ask('queryData')} title="lampControl/unicast/queryData">Query Data</button></div>
-      <div className="res" style={{ marginTop: 4 }}>Đèn/kênh dùng ô ở mục Điều khiển. Kết quả về qua realtime, xem bên dưới.</div>
-      <h3>Thông số vận hành · đèn {num}</h3>
+      <div className="res" style={{ marginTop: 4 }}>Kết quả về qua realtime, xem bên dưới.</div>
+      <h3>Thông số vận hành</h3>
       {rtStatus !== 'authed' && <div className="res">Realtime chưa sẵn sàng — kết quả Query sẽ không hiện; xem chỉ báo trên thanh trên cùng.</div>}
       {(() => {
         const rt = live?.packets?.['lampControl/data'], list = rt?.data.lcuData, one = Array.isArray(list) ? (list as Array<Record<string, unknown>>).find(x => Number(x.num) === num) : undefined;
         const src = one ?? rest?.raw ?? null, when = one ? `${cell(one.dtime)} · realtime` : rest?.raw ? `${cell(rest.raw.dtime)} · server (REST)` : '';
         if (!src) return <div className="res">{rest?.err ? <span className="bad">{rest.err}</span> : rest ? 'Chưa có dữ liệu đèn — bấm Query Data rồi chờ vài giây.' : 'Waiting....'}</div>;
         return <><div className="res">Đo lúc {when}</div>
-          <table className="kv"><tbody>{metricRows(src).map(([k, v]) => <tr key={k}><td>{k}</td><td>{v}</td></tr>)}</tbody></table></>;
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 14px', fontSize: 13 }}>{metricRows(src).map(([k, v]) => <div key={k} style={{ minWidth: 0 }}><div style={{ color: 'var(--muted)', fontSize: 12 }}>{k}</div><b>{v}</b></div>)}</div></>;
       })()}
+      {(live?.packets || rest?.raw) && <div className="c" style={{ marginTop: 6 }}><button className="b" onClick={() => setRawOpen(o => !o)}>{rawOpen ? '▾' : '▸'} JSON đèn</button></div>}
+      {rawOpen && <pre className="live" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 300, overflow: 'auto' }}>{JSON.stringify({ realtime: Object.fromEntries(Object.entries(live?.packets ?? {}).filter(([k]) => k !== 'lcu/status')), lcuLight: rest?.raw }, null, 2)}</pre>}
       <h3>Tình trạng mạng</h3>
       {!net && !live?.packets?.['lcu/status'] && <div className="res">Waiting....</div>}
       {net?.err && !live?.packets?.['lcu/status'] && <div className="res bad">{net.err}</div>}
       {(net || live?.packets?.['lcu/status']) && <>
         <table className="kv"><tbody>{networkRows(live?.packets?.['lcu/status']?.data, net?.raw).map(([k, v]) => <tr key={k}><td>{k}</td><td>{v}</td></tr>)}</tbody></table>
         <div className="res">{live?.packets?.['lcu/status'] ? `Bản tin mạng realtime lúc ${clock(live.packets['lcu/status'].at)}` : 'Chưa có bản tin mạng realtime (server chỉ đẩy thỉnh thoảng) — hiện số liệu REST.'}</div></>}
-      {(live?.packets || rest?.raw) && <div className="c"><button className="b" onClick={() => setRawOpen(o => !o)}>{rawOpen ? '▾' : '▸'} JSON thô</button></div>}
-      {rawOpen && <pre className="live" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 300, overflow: 'auto' }}>{JSON.stringify({ realtime: live?.packets, lcuLight: rest?.raw }, null, 2)}</pre>}
+      {(net || live?.packets?.['lcu/status']) && <div className="c" style={{ marginTop: 6 }}><button className="b" onClick={() => setNetRawOpen(o => !o)}>{netRawOpen ? '▾' : '▸'} JSON mạng</button></div>}
+      {netRawOpen && <pre className="live" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: 300, overflow: 'auto' }}>{JSON.stringify({ realtime: live?.packets?.['lcu/status'], queryNetworkStatusData: net?.raw }, null, 2)}</pre>}
       <h3>Lịch sử đo</h3>
       <div className="c"><button className="b" onClick={() => setHistOpen(o => !o)}>{histOpen ? '▾' : '▸'} Show lịch sử</button>
         <select value={days} onChange={e => setDays(Number(e.target.value))}><option value={1}>1 ngày</option><option value={7}>7 ngày</option><option value={30}>30 ngày</option></select>
