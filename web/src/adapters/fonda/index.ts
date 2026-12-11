@@ -297,7 +297,7 @@ function childrenOfType(projectId: string, type: number): Promise<DeviceItem[]> 
   return p;
 }
 /** Thiết bị đang gắn vào một RTU, theo loại (chỉ đọc; khớp `rtuId`/`cuid` của device/queryDevicePage). `scanned` = số thiết bị đã duyệt, `withLink` = số có rtuId/cuid (để chẩn đoán khi rỗng). */
-export async function rtuChildren(projectId: string, rtu: { id: string; uid: string }): Promise<{ groups: Array<{ label: string; items: DeviceItem[] }>; scanned: number; withLink: number; keys: string[]; higher: string[]; apis: Array<{ name: string; n?: number; err?: string }> }> {
+export async function rtuChildren(projectId: string, rtu: { id: string; uid: string }): Promise<{ groups: Array<{ label: string; items: DeviceItem[] }>; scanned: number; withLink: number; keys: string[]; higher: string[]; source?: string; apis: Array<{ name: string; n?: number; err?: string }> }> {
   const types = await listDeviceTypes(projectId), has = (v: number) => types.some(t => t.value === v);
   const groups: Array<{ label: string; items: DeviceItem[] }> = []; let scanned = 0, withLink = 0, keys: string[] = [], higher = new Set<string>();
   for (const k of RTU_CHILD_KINDS) if (has(k.type)) {
@@ -318,8 +318,9 @@ export async function rtuChildren(projectId: string, rtu: { id: string; uid: str
   const guarded = async <T,>(fn: () => Promise<T>): Promise<T> => {   // Fonda chặn gọi dồn ("Do not submit repeatedly", code -1): chờ rồi thử lại 1 lần
     try { return await fn(); } catch (e) { if (!/submit repeatedly/i.test((e as Error).message)) throw e; await sleep(2500); return fn(); }
   };
-  let first = true;
+  let first = true, source: string | undefined;
   for (const [path, extra] of cands) {
+    if (source) break;   // đã có API trả LCU → dừng, không gọi thêm
     const name = `${path} ${Object.keys(extra)[0]}`;
     if (!first) await sleep(1500); first = false;   // giãn cách giữa các lệnh gọi
     try {
@@ -331,8 +332,8 @@ export async function rtuChildren(projectId: string, rtu: { id: string; uid: str
       } while (cur <= pages && cur < 50);
       apis.push({ name, n: rows.length });
       const items: DeviceItem[] = []; for (const r of rows) { const m = mapDeviceRow(r); if (m) items.push({ ...m, typeValue: m.typeValue < 0 ? 2 : m.typeValue }); }
-      if (items.length && !groups.some(g => g.label === 'LCU' && g.items.length)) { const g = groups.find(x => x.label === 'LCU'); if (g) g.items = items; else groups.unshift({ label: 'LCU', items }); }
+      if (items.length && !groups.some(g => g.label === 'LCU' && g.items.length)) { source = name; const g = groups.find(x => x.label === 'LCU'); if (g) g.items = items; else groups.unshift({ label: 'LCU', items }); }
     } catch (e) { apis.push({ name, err: (e as Error).message.slice(0, 160) }); }
   }
-  return { groups, scanned, withLink, keys, higher: [...higher], apis };
+  return { groups, scanned, withLink, keys, higher: [...higher], source, apis };
 }
