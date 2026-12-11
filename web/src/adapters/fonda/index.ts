@@ -285,19 +285,26 @@ export const sendLcuDelete = (projectId: string, lcuId: string) => { assertWrite
 /** Loại thiết bị có thể gắn vào RTU (giống Cấu hình › Liên kết RTU): LCU, công tơ, switch. */
 export const RTU_CHILD_KINDS = [{ type: 2, label: 'LCU' }, { type: 1, label: 'Công tơ' }, { type: 9, label: 'Switch and detection' }];
 const childCache = new Map<string, Promise<DeviceItem[]>>();   // đọc cả loại một lần, bấm RTU khác không tải lại
+/** device/queryDevicePage KHÔNG có rtuId (đã thử: 0/5 thiết bị). device/queryDeviceOverviewPage có `rtuId` (docs/03b) → ưu tiên; lỗi thì lùi về danh sách thường. */
+async function overviewDevices(projectId: string, type: number): Promise<DeviceItem[]> {
+  const rows = await fetchPages<Record<string, unknown>>(current => call('POST', 'device/queryDeviceOverviewPage', { projectId, body: { projectId, current, size: 100, deviceTypeValue: type } }));
+  const out: DeviceItem[] = []; for (const r of rows) { const m = mapDeviceRow(r); if (m) out.push({ ...m, typeValue: m.typeValue < 0 ? type : m.typeValue }); }
+  return out;
+}
 function childrenOfType(projectId: string, type: number): Promise<DeviceItem[]> {
   const k = `${projectId}:${type}`; let p = childCache.get(k);
-  if (!p) { p = listDevices(projectId, type).catch(e => { childCache.delete(k); throw e; }); childCache.set(k, p); }
+  if (!p) { p = overviewDevices(projectId, type).catch(() => listDevices(projectId, type)).catch(e => { childCache.delete(k); throw e; }); childCache.set(k, p); }
   return p;
 }
 /** Thiết bị đang gắn vào một RTU, theo loại (chỉ đọc; khớp `rtuId`/`cuid` của device/queryDevicePage). `scanned` = số thiết bị đã duyệt, `withLink` = số có rtuId/cuid (để chẩn đoán khi rỗng). */
-export async function rtuChildren(projectId: string, rtu: { id: string; uid: string }): Promise<{ groups: Array<{ label: string; items: DeviceItem[] }>; scanned: number; withLink: number }> {
+export async function rtuChildren(projectId: string, rtu: { id: string; uid: string }): Promise<{ groups: Array<{ label: string; items: DeviceItem[] }>; scanned: number; withLink: number; keys: string[] }> {
   const types = await listDeviceTypes(projectId), has = (v: number) => types.some(t => t.value === v);
-  const groups: Array<{ label: string; items: DeviceItem[] }> = []; let scanned = 0, withLink = 0;
+  const groups: Array<{ label: string; items: DeviceItem[] }> = []; let scanned = 0, withLink = 0, keys: string[] = [];
   for (const k of RTU_CHILD_KINDS) if (has(k.type)) {
     const all = await childrenOfType(projectId, k.type);
+    if (!keys.length && all[0]) keys = Object.keys(all[0].raw);
     scanned += all.length; withLink += all.filter(d => d.raw.rtuId || d.raw.cuid).length;
     groups.push({ label: k.label, items: devicesOfRtu(all, rtu) });
   }
-  return { groups, scanned, withLink };
+  return { groups, scanned, withLink, keys };
 }

@@ -54,7 +54,7 @@ export default function DevicePanel({ d, kind, onClose, onPickLcu }: { d: MapDev
         <h3>Thiết bị gắn vào RTU</h3>
         {!kids && !kidErr && <div className="res">Waiting.... (lần đầu đọc cả danh sách LCU/công tơ nên hơi lâu)</div>}
         {kidErr && <div className="res bad">{kidErr}</div>}
-        {kids && !kids.groups.some(k => k.items.length) && <div className="res">Không thấy LCU/công tơ/switch nào gắn RTU này (khớp rtuId hoặc cuid). Đã duyệt {kids.scanned} thiết bị, trong đó {kids.withLink} có rtuId/cuid. RTU id {d.id}{d.uid ? ` · uid ${d.uid}` : ''}.</div>}
+        {kids && !kids.groups.some(k => k.items.length) && <div className="res">Không thấy LCU/công tơ/switch nào gắn RTU này (khớp rtuId hoặc cuid). Đã duyệt {kids.scanned} thiết bị, trong đó {kids.withLink} có rtuId/cuid. RTU id {d.id}{d.uid ? ` · uid ${d.uid}` : ''}. Trường của 1 thiết bị mẫu: {kids.keys.join(', ') || '–'}.</div>}
         {kids?.groups.filter(k => k.items.length).map(k => <div key={k.label}>
           <div className="res"><b>{k.label} ({k.items.length})</b></div>
           <div className="scroll" style={{ maxHeight: 220 }}>{k.items.map(l => (
