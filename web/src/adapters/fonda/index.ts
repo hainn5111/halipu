@@ -5,7 +5,7 @@ import type { PoleLinks, DeviceItem, DeviceModel, DeviceType, LampCommand, Light
 import { WRITE_ENABLED } from '../../core/flags';
 import { lcuDeleteBody, supplyLinkBody, deviceIdsBody, rtuLinkBody, kmDetectSaveBody, meterSaveBody, rtuSaveBody, smartBoxSaveBody, modelCloneBody, modelUpdateBody, modelIdsBody, poleTypeSaveBody, poleTypeUpdateBody, poleTypeIdsBody, type PoleTypeIn, type ProtoIn, lcuIdsBody, lcuModelCreateBody, lcuSaveBody, modelCreateBody, poleIdsBody, poleUpdateBody, type GroupInput } from './writeBodies';
 import { fetchPages } from './paging';
-import { lcuSlotCount, mapLcuLamps, mapPoleLinks, devicesOfRtu, mapTypeProtocols, mapFunctions, mapPoleTypes, mapDictionary, type DictItem, type PoleType, mapModels, mapDeviceRow, mapDeviceTypes, mapLight, mapListRow, mapPageRow, mapTrend, mergeLcus, applyGeo, pickGeo, ratedPowerOf, validGeo, type LcuRow } from './mappers';
+import { lcuSlotCount, mapLcuLamps, mapPoleLinks, mapRtuLcuRows, mapTypeProtocols, mapFunctions, mapPoleTypes, mapDictionary, type DictItem, type PoleType, mapModels, mapDeviceRow, mapDeviceTypes, mapLight, mapListRow, mapPageRow, mapTrend, mergeLcus, applyGeo, pickGeo, ratedPowerOf, validGeo, type LcuRow } from './mappers';
 
 const PID_KEY = 'pid';
 
@@ -282,58 +282,15 @@ export { lcuDeleteBody, supplyLinkBody };
 export const sendLcuDeleteBody = (projectId: string, body: Record<string, unknown>) => { assertWrite(); return call('POST', 'lcuActor/delete', { projectId, body }); };
 export const sendLcuDelete = (projectId: string, lcuId: string) => { assertWrite(); return call('POST', 'lcuActor/delete', { projectId, body: lcuDeleteBody([lcuId]) }); };
 
-/** Loại thiết bị có thể gắn vào RTU (giống Cấu hình › Liên kết RTU): LCU, công tơ, switch. */
-export const RTU_CHILD_KINDS = [{ type: 2, label: 'LCU' }, { type: 1, label: 'Công tơ' }, { type: 9, label: 'Switch and detection' }];
-const childCache = new Map<string, Promise<DeviceItem[]>>();   // đọc cả loại một lần, bấm RTU khác không tải lại
-/** device/queryDevicePage KHÔNG có rtuId (đã thử: 0/5 thiết bị). device/queryDeviceOverviewPage có `rtuId` (docs/03b) → ưu tiên; lỗi thì lùi về danh sách thường. */
-async function overviewDevices(projectId: string, type: number): Promise<DeviceItem[]> {
-  const rows = await fetchPages<Record<string, unknown>>(current => call('POST', 'device/queryDeviceOverviewPage', { projectId, body: { projectId, current, size: 100, deviceTypeValue: type } }));
-  const out: DeviceItem[] = []; for (const r of rows) { const m = mapDeviceRow(r); if (m) out.push({ ...m, typeValue: m.typeValue < 0 ? type : m.typeValue }); }
-  return out;
-}
-function childrenOfType(projectId: string, type: number): Promise<DeviceItem[]> {
-  const k = `${projectId}:${type}`; let p = childCache.get(k);
-  if (!p) { p = overviewDevices(projectId, type).catch(() => listDevices(projectId, type)).catch(e => { childCache.delete(k); throw e; }); childCache.set(k, p); }
-  return p;
-}
-/** Thiết bị đang gắn vào một RTU, theo loại (chỉ đọc; khớp `rtuId`/`cuid` của device/queryDevicePage). `scanned` = số thiết bị đã duyệt, `withLink` = số có rtuId/cuid (để chẩn đoán khi rỗng). */
-export async function rtuChildren(projectId: string, rtu: { id: string; uid: string }): Promise<{ groups: Array<{ label: string; items: DeviceItem[] }>; scanned: number; withLink: number; keys: string[]; higher: string[]; source?: string; apis: Array<{ name: string; n?: number; err?: string }> }> {
-  const types = await listDeviceTypes(projectId), has = (v: number) => types.some(t => t.value === v);
-  const groups: Array<{ label: string; items: DeviceItem[] }> = []; let scanned = 0, withLink = 0, keys: string[] = [], higher = new Set<string>();
-  for (const k of RTU_CHILD_KINDS) if (has(k.type)) {
-    const all = await childrenOfType(projectId, k.type);
-    if (!keys.length && all[0]) keys = Object.keys(all[0].raw);
-    for (const d of all) if (higher.size < 4 && d.raw.higherDevice != null && d.raw.higherDevice !== '') higher.add(JSON.stringify(d.raw.higherDevice).slice(0, 120));
-    scanned += all.length; withLink += all.filter(d => d.raw.rtuId || d.raw.cuid).length;
-    groups.push({ label: k.label, items: devicesOfRtu(all, rtu) });
-  }
-  // `higherDevice` của danh sách thiết bị là ĐƯỜNG DẪN CỘT ("D1/PHUNGHIA/PN-5"), không phải RTU → thử các API quan hệ RTU trong docs (chỉ đọc), ghi kết quả từng API để chẩn đoán.
-  const apis: Array<{ name: string; n?: number; err?: string }> = [];
-  const cands: Array<[string, Record<string, unknown>]> = [
-    ['lcuRoute/queryLcuByRtuId', { rtuId: rtu.id }],
-    ['lcuActor/queryLcuOfRtuPage', { rtuId: rtu.id }],
-    ['lcuActor/queryLcuOfRtuPage', { deviceId: rtu.id }],
-  ];
+/** LCU đang gắn vào một RTU (chỉ đọc; lcuRoute/queryLcuByRtuId — API duy nhất trả đúng, đã thử với dữ liệu thật).
+ *  Fonda chặn gọi dồn ("Do not submit repeatedly", code -1) → các trang đọc tuần tự, cách nhau; gặp lỗi đó thì chờ rồi thử lại 1 lần. */
+export async function rtuLcus(projectId: string, rtuId: string): Promise<DeviceItem[]> {
   const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-  const guarded = async <T,>(fn: () => Promise<T>): Promise<T> => {   // Fonda chặn gọi dồn ("Do not submit repeatedly", code -1): chờ rồi thử lại 1 lần
-    try { return await fn(); } catch (e) { if (!/submit repeatedly/i.test((e as Error).message)) throw e; await sleep(2500); return fn(); }
+  const page = async (current: number) => {
+    const get = () => call<{ records?: Array<Record<string, unknown>>; pages?: number }>('POST', 'lcuRoute/queryLcuByRtuId', { projectId, body: { projectId, current, size: 100, rtuId } });
+    try { return await get(); } catch (e) { if (!/submit repeatedly/i.test((e as Error).message)) throw e; await sleep(2500); return get(); }
   };
-  let first = true, source: string | undefined;
-  for (const [path, extra] of cands) {
-    if (source) break;   // đã có API trả LCU → dừng, không gọi thêm
-    const name = `${path} ${Object.keys(extra)[0]}`;
-    if (!first) await sleep(1500); first = false;   // giãn cách giữa các lệnh gọi
-    try {
-      const rows: Record<string, unknown>[] = []; let cur = 1, pages = 1;   // tuần tự từng trang, không gọi song song
-      do {
-        const d = await guarded(() => call<{ records?: Array<Record<string, unknown>>; pages?: number }>('POST', path, { projectId, body: { projectId, current: cur, size: 100, ...extra } }));
-        rows.push(...(d?.records || [])); pages = d?.pages || 1; cur++;
-        if (cur <= pages) await sleep(1200);
-      } while (cur <= pages && cur < 50);
-      apis.push({ name, n: rows.length });
-      const items: DeviceItem[] = []; for (const r of rows) { const m = mapDeviceRow(r); if (m) items.push({ ...m, typeValue: m.typeValue < 0 ? 2 : m.typeValue }); }
-      if (items.length && !groups.some(g => g.label === 'LCU' && g.items.length)) { source = name; const g = groups.find(x => x.label === 'LCU'); if (g) g.items = items; else groups.unshift({ label: 'LCU', items }); }
-    } catch (e) { apis.push({ name, err: (e as Error).message.slice(0, 160) }); }
-  }
-  return { groups, scanned, withLink, keys, higher: [...higher], source, apis };
+  const rows: Array<Record<string, unknown>> = []; let cur = 1, pages = 1;
+  do { const d = await page(cur); rows.push(...(d?.records || [])); pages = d?.pages || 1; cur++; if (cur <= pages) await sleep(1200); } while (cur <= pages && cur < 50);
+  return mapRtuLcuRows(rows);
 }

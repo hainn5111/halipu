@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { listModels, poleLinks, rtuChildren } from '../../adapters/fonda';
+import { listModels, poleLinks, rtuLcus } from '../../adapters/fonda';
 import type { DeviceItem, PoleLinks } from '../../core/types';
 import type { MapDevice, MapKind } from './mapDevices';
 
@@ -11,13 +11,13 @@ export default function DevicePanel({ d, kind, onClose, onPickLcu }: { d: MapDev
   const [links, setLinks] = useState<PoleLinks | null>(null);
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const [rawOpen, setRawOpen] = useState(false);
-  const [kids, setKids] = useState<Awaited<ReturnType<typeof rtuChildren>> | null>(null), [kidErr, setKidErr] = useState('');
+  const [lcus, setLcus] = useState<DeviceItem[] | null>(null), [lcuErr, setLcuErr] = useState('');
 
   useEffect(() => {
-    setLinks(null); setErr(''); setRawOpen(false); setKids(null); setKidErr('');
+    setLinks(null); setErr(''); setRawOpen(false); setLcus(null); setLcuErr('');
     if (kind === 'rtu') {
       let live = true;
-      rtuChildren(d.pid, { id: d.id, uid: d.uid }).then(r => { if (live) setKids(r); }).catch(e => { if (live) setKidErr((e as Error).message); });
+      rtuLcus(d.pid, d.id).then(r => { if (live) setLcus(r); }).catch(e => { if (live) setLcuErr((e as Error).message); });
       return () => { live = false; };
     }
     let live = true; setBusy(true);
@@ -51,19 +51,15 @@ export default function DevicePanel({ d, kind, onClose, onPickLcu }: { d: MapDev
         {links?.others.map(o => <div key={o.kind} className="res"><b>{o.kind}:</b> {o.items.map(x => x.name).join(', ')}</div>)}
       </>}
       {kind === 'rtu' && <>
-        <h3>Thiết bị gắn vào RTU</h3>
-        {!kids && !kidErr && <div className="res">Waiting.... (lần đầu đọc cả danh sách LCU/công tơ nên hơi lâu)</div>}
-        {kidErr && <div className="res bad">{kidErr}</div>}
-        {kids && !kids.groups.some(k => k.items.length) && <div className="res">Không thấy LCU/công tơ/switch nào gắn RTU này (khớp rtuId hoặc cuid). Đã duyệt {kids.scanned} thiết bị, trong đó {kids.withLink} có rtuId/cuid. RTU id {d.id}{d.uid ? ` · uid ${d.uid}` : ''}. Trường của 1 thiết bị mẫu: {kids.keys.join(', ') || '–'}. higherDevice mẫu: {kids.higher.join(' | ') || '(trống ở mọi thiết bị đã duyệt)'}. API quan hệ: {kids.apis.map(a => `${a.name} → ${a.err ? 'lỗi ' + a.err : a.n + ' bản ghi'}`).join(' ; ')}.</div>}
-        {kids?.source && <div className="res">Nguồn: {kids.source}</div>}
-        {kids?.groups.filter(k => k.items.length).map(k => <div key={k.label}>
-          <div className="res"><b>{k.label} ({k.items.length})</b></div>
-          <div className="scroll" style={{ maxHeight: 220 }}>{k.items.map(l => (
-            <div key={l.id || l.uid} className="it" onClick={k.label === 'LCU' ? () => onPickLcu?.(l) : undefined} title={k.label === 'LCU' ? 'Mở khung LCU trên bản đồ' : undefined}>
-              <b>{l.name || l.uid}</b><small>{l.uid}{l.model ? ` · ${l.model}` : ''}</small>
-            </div>
-          ))}</div>
-        </div>)}
+        <h3>LCU thuộc RTU{lcus ? ` (${lcus.length})` : ''}</h3>
+        {!lcus && !lcuErr && <div className="res">Waiting....</div>}
+        {lcuErr && <div className="res bad">{lcuErr}</div>}
+        {lcus && !lcus.length && <div className="res">RTU chưa có LCU nào.</div>}
+        <div className="scroll" style={{ maxHeight: 260 }}>{lcus?.map(l => (
+          <div key={l.id || l.uid} className="it" onClick={() => onPickLcu?.(l)} title="Mở khung LCU trên bản đồ">
+            <b>{l.name || l.uid}</b><small>{l.uid}{l.model ? ` · ${l.model}` : ''}{l.lat === undefined ? ' · chưa có toạ độ' : ''}</small>
+          </div>
+        ))}</div>
       </>}
       <h3>Dữ liệu gốc</h3>
       <div className="c"><button className="b" onClick={() => setRawOpen(o => !o)}>{rawOpen ? '▾' : '▸'} Toàn bộ trường API</button></div>

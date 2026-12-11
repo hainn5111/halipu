@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lcuSpec, channelRows, lcuSlotCount, mapLcuLamps, mapPoleLinks, categoryOf, configEntries, mapModels, mapTypeProtocols, mapFunctions, safeJson, mapPoleTypes, mapDictionary, mapDeviceRow, mapDeviceTypes, mapLight, mapListRow, mapPageRow, mapTrend, mergeLcus, pickGeo, ratedPowerOf, toCsv, validGeo } from './mappers';
-import { applyGeo, devicesOfRtu } from './mappers';
+import { applyGeo, mapRtuLcuRows } from './mappers';
 import { fetchPages } from './paging';
 
 describe('pickGeo / validGeo', () => {
@@ -186,11 +186,11 @@ describe('fetchPages', () => {
   });
 });
 
-describe('devicesOfRtu', () => {
-  const d = (id: string, raw: Record<string, unknown> = {}) => ({ id, uid: '', name: id, code: '', typeValue: 2, model: '', address: '', raw }) as never;
-  const R = { id: 'R1', uid: '0F1024300215' };
-  it('khớp theo rtuId', () => expect(devicesOfRtu([d('a', { rtuId: 'R1' }), d('b', { rtuId: 'R2' }), d('c'), d('e', { rtuId: null })], R).map(x => x.id)).toEqual(['a']));
-  it('khớp theo cuid, bỏ số 0 đầu và hoa/thường', () => expect(devicesOfRtu([d('a', { cuid: '00000f1024300215' }), d('b', { cuid: '0F9' })], R).map(x => x.id)).toEqual(['a']));
-  it('khớp theo higherDevice (chuỗi hoặc object chứa id/uid của RTU)', () => expect(devicesOfRtu([d('a', { higherDevice: '69ba5009c9da' + 'X' }), d('b', { higherDevice: { deviceId: 'R1' } }), d('c', { higherDevice: '0f1024300215' }), d('e', { higherDevice: 'khac' })], R).map(x => x.id)).toEqual(['b', 'c']));
-  it('RTU không có id/uid → không khớp thiết bị chưa gắn', () => expect(devicesOfRtu([d('a'), d('b', { rtuId: '', cuid: '' })], { id: '', uid: '' })).toEqual([]));
+describe('mapRtuLcuRows', () => {
+  it('đọc LCU của RTU, bỏ hàng thiếu id/uid, mặc định loại LCU', () => {
+    const r = mapRtuLcuRows([{ deviceId: 'a', uid: 'U1', deviceName: 'L1', deviceModelName: 'M', lat: 10, lng: 106 }, { deviceId: 'b', uid: 'U2' }, {}, null]);
+    expect(r.map(x => x.id)).toEqual(['a', 'b']);
+    expect(r[0].lat).toBe(10); expect(r[1].typeValue).toBe(2);
+  });
+  it('không phải mảng → rỗng', () => expect(mapRtuLcuRows(undefined)).toEqual([]));
 });
