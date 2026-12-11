@@ -81,3 +81,6 @@ export interface PoleLinks {
   /** Thiết bị khác gắn trên cột, theo loại (camera, sensor, wifi…). */
   others: Array<{ kind: string; items: Array<{ name: string }> }>;
 }
+
+/** LCU đang gắn vào một RTU (từ lcuRoute/queryLcuByRtuId). */
+export interface RtuLcu { id: string; uid: string; name: string; model: string; address: string; lat?: number; lng?: number }

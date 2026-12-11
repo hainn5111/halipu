@@ -1,11 +1,11 @@
 // Nguồn dữ liệu Fonda. Giao diện (features/) chỉ gọi các hàm này và nhận kiểu của mình; đổi backend = viết adapter khác cùng chữ ký.
 import { call } from '../../core/api';
 import { config, parseProjectIds } from '../../core/config';
-import type { PoleLinks, DeviceItem, DeviceModel, DeviceType, LampCommand, LightStatus, Lcu, Measurement } from '../../core/types';
+import type { RtuLcu, PoleLinks, DeviceItem, DeviceModel, DeviceType, LampCommand, LightStatus, Lcu, Measurement } from '../../core/types';
 import { WRITE_ENABLED } from '../../core/flags';
 import { lcuDeleteBody, supplyLinkBody, deviceIdsBody, rtuLinkBody, kmDetectSaveBody, meterSaveBody, rtuSaveBody, smartBoxSaveBody, modelCloneBody, modelUpdateBody, modelIdsBody, poleTypeSaveBody, poleTypeUpdateBody, poleTypeIdsBody, type PoleTypeIn, type ProtoIn, lcuIdsBody, lcuModelCreateBody, lcuSaveBody, modelCreateBody, poleIdsBody, poleUpdateBody, type GroupInput } from './writeBodies';
 import { fetchPages } from './paging';
-import { lcuSlotCount, mapLcuLamps, mapPoleLinks, mapTypeProtocols, mapFunctions, mapPoleTypes, mapDictionary, type DictItem, type PoleType, mapModels, mapDeviceRow, mapDeviceTypes, mapLight, mapListRow, mapPageRow, mapTrend, mergeLcus, applyGeo, pickGeo, ratedPowerOf, validGeo, type LcuRow } from './mappers';
+import { lcuSlotCount, mapLcuLamps, mapPoleLinks, mapRtuLcus, mapTypeProtocols, mapFunctions, mapPoleTypes, mapDictionary, type DictItem, type PoleType, mapModels, mapDeviceRow, mapDeviceTypes, mapLight, mapListRow, mapPageRow, mapTrend, mergeLcus, applyGeo, pickGeo, ratedPowerOf, validGeo, type LcuRow } from './mappers';
 
 const PID_KEY = 'pid';
 
@@ -281,3 +281,9 @@ export { lcuDeleteBody, supplyLinkBody };
 /** Xoá LCU với body tuỳ ý (otype do người dùng chọn / sửa JSON). */
 export const sendLcuDeleteBody = (projectId: string, body: Record<string, unknown>) => { assertWrite(); return call('POST', 'lcuActor/delete', { projectId, body }); };
 export const sendLcuDelete = (projectId: string, lcuId: string) => { assertWrite(); return call('POST', 'lcuActor/delete', { projectId, body: lcuDeleteBody([lcuId]) }); };
+
+/** LCU đang gắn vào một RTU (chỉ đọc; lcuRoute/queryLcuByRtuId, phân trang hết). */
+export async function rtuLcus(projectId: string, rtuId: string): Promise<RtuLcu[]> {
+  const rows = await fetchPages<Record<string, unknown>>(current => call('POST', 'lcuRoute/queryLcuByRtuId', { projectId, body: { projectId, current, size: 100, rtuId } }));
+  return mapRtuLcus(rows);
+}

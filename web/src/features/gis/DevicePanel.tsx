@@ -1,20 +1,25 @@
 import { useEffect, useState } from 'react';
-import { listModels, poleLinks } from '../../adapters/fonda';
-import type { PoleLinks } from '../../core/types';
+import { listModels, poleLinks, rtuLcus } from '../../adapters/fonda';
+import type { PoleLinks, RtuLcu } from '../../core/types';
 import type { MapDevice, MapKind } from './mapDevices';
 
 // Khung thông tin (chỉ ĐỌC, không có lệnh điều khiển) cho cột đèn / RTU được bấm trên bản đồ.
 // Cột: thông tin cột + những gì đang gắn trên cột (LCU/đèn theo kênh, thiết bị khác). RTU: thông tin thiết bị + toàn bộ trường API.
 const show = (v: unknown) => (v === undefined || v === null || v === '' ? '–' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
-export default function DevicePanel({ d, kind, onClose }: { d: MapDevice; kind: MapKind; onClose: () => void }) {
+export default function DevicePanel({ d, kind, onClose, onPickLcu }: { d: MapDevice; kind: MapKind; onClose: () => void; onPickLcu?: (l: RtuLcu) => void }) {
   const [links, setLinks] = useState<PoleLinks | null>(null);
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const [rawOpen, setRawOpen] = useState(false);
+  const [lcus, setLcus] = useState<RtuLcu[] | null>(null), [lcuErr, setLcuErr] = useState('');
 
   useEffect(() => {
-    setLinks(null); setErr(''); setRawOpen(false);
-    if (kind !== 'pole') return;
+    setLinks(null); setErr(''); setRawOpen(false); setLcus(null); setLcuErr('');
+    if (kind === 'rtu') {
+      let live = true;
+      rtuLcus(d.pid, d.id).then(r => { if (live) setLcus(r); }).catch(e => { if (live) setLcuErr((e as Error).message); });
+      return () => { live = false; };
+    }
     let live = true; setBusy(true);
     (async () => {
       const ms = new Map((await listModels(d.pid)).map(m => [m.id, m.name]));
@@ -44,6 +49,17 @@ export default function DevicePanel({ d, kind, onClose }: { d: MapDevice; kind: 
           </div>;
         })}
         {links?.others.map(o => <div key={o.kind} className="res"><b>{o.kind}:</b> {o.items.map(x => x.name).join(', ')}</div>)}
+      </>}
+      {kind === 'rtu' && <>
+        <h3>LCU thuộc RTU{lcus ? ` (${lcus.length})` : ''}</h3>
+        {!lcus && !lcuErr && <div className="res">Waiting....</div>}
+        {lcuErr && <div className="res bad">{lcuErr}</div>}
+        {lcus && !lcus.length && <div className="res">RTU chưa có LCU nào.</div>}
+        <div className="scroll" style={{ maxHeight: 260 }}>{lcus?.map(l => (
+          <div key={l.id || l.uid} className="it" onClick={() => onPickLcu?.(l)} title="Mở khung LCU trên bản đồ">
+            <b>{l.name || l.uid}</b><small>{l.uid}{l.model ? ` · ${l.model}` : ''}{l.lat === undefined ? ' · chưa có toạ độ' : ''}</small>
+          </div>
+        ))}</div>
       </>}
       <h3>Dữ liệu gốc</h3>
       <div className="c"><button className="b" onClick={() => setRawOpen(o => !o)}>{rawOpen ? '▾' : '▸'} Toàn bộ trường API</button></div>
