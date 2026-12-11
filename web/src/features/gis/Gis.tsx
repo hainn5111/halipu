@@ -168,7 +168,7 @@ export default function Gis() {
         </div>}
       </div>
       {mode === 'device' && sel && <LcuPanel lcu={sel} onClose={() => select(null)} />}
-      {picked && <DevicePanel d={picked} kind={mode === 'pole' ? 'pole' : 'rtu'} onClose={() => setPicked(null)} onPickLcu={l => { const x = lcus.find(y => y.uid === l.uid || y.lcuId === l.id); if (x) select(x.uid); }} />}
+      {picked && <DevicePanel d={picked} kind={mode === 'pole' ? 'pole' : 'rtu'} onClose={() => setPicked(null)} />}
     </div>
   );
 }

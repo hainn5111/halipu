@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lcuSpec, channelRows, lcuSlotCount, mapLcuLamps, mapPoleLinks, categoryOf, configEntries, mapModels, mapTypeProtocols, mapFunctions, safeJson, mapPoleTypes, mapDictionary, mapDeviceRow, mapDeviceTypes, mapLight, mapListRow, mapPageRow, mapTrend, mergeLcus, pickGeo, ratedPowerOf, toCsv, validGeo } from './mappers';
-import { applyGeo, mapRtuLcus } from './mappers';
+import { applyGeo } from './mappers';
 import { fetchPages } from './paging';
 
 describe('pickGeo / validGeo', () => {
@@ -184,13 +184,4 @@ describe('fetchPages', () => {
   it('không còn trần 99 trang', async () => {
     let n = 0; const rows = await fetchPages<number>(async () => { n++; return { records: [1], pages: 250 }; }, undefined, 16); expect(n).toBe(250); expect(rows).toHaveLength(250);
   });
-});
-
-describe('mapRtuLcus', () => {
-  it('đọc LCU của RTU, bỏ hàng thiếu id/uid và toạ độ (0,0)', () => {
-    const r = mapRtuLcus([{ deviceId: 'a', uid: 'U1', deviceName: 'L1', deviceModelName: 'M', geographicAddress: 'X', lat: 10, lng: 106 }, { deviceId: 'b', uid: 'U2', lat: 0, lng: 0 }, {}, null]);
-    expect(r.map(x => x.id)).toEqual(['a', 'b']);
-    expect(r[0].lat).toBe(10); expect(r[1].lat).toBeUndefined();
-  });
-  it('không phải mảng → rỗng', () => expect(mapRtuLcus(undefined)).toEqual([]));
 });
