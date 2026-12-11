@@ -17,7 +17,7 @@ export async function loadMapDevices(kind: MapKind): Promise<MapDevice[]> {
   const out: Array<DeviceItem & { pid: string }> = [];
   for (const pid of await projectIds()) {
     for (const t of await listDeviceTypes(pid)) {
-      const ok = kind === 'pole' ? POLE_TYPE.test(t.name) : categoryOf(t.name) === 'rtu';
+      const ok = kind === 'pole' ? POLE_TYPE.test(t.name) : categoryOf(t.name) === 'gateway'   // RTU = Gateway + Concentrator;
       if (ok) out.push(...(await listDevices(pid, t.value)).map(d => ({ ...d, pid })));
     }
   }

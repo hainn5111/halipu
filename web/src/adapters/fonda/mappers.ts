@@ -100,15 +100,14 @@ export function mapDeviceRow(r: Rec): DeviceItem | null {
   return { id, uid, name: str(r.deviceName), code: str(r.deviceCode), typeValue: num(r.deviceTypeValue) ?? num(r.superDeviceType) ?? -1, model: str(r.deviceModelName), status: num(r.deviceStatus), ...(validGeo(g) ? g : {}), address: str(r.geographicAddress), raw: r };
 }
 
-export type DeviceCat = 'lcu' | 'rtu' | 'gateway' | 'smartbox' | 'sensor' | 'meter' | 'camera' | 'other';
+export type DeviceCat = 'lcu' | 'gateway' | 'smartbox' | 'sensor' | 'meter' | 'camera' | 'other';
 
 /** Phân loại theo TÊN loại thiết bị Fonda (chưa biết chắc deviceTypeValue). Không khớp → 'other'. */
 export function categoryOf(typeName: string): DeviceCat {
   const n = typeName.toLowerCase();
   if (/lcu/.test(n)) return 'lcu';
   if (/smart ?box/.test(n)) return 'smartbox';
-  if (/gateway|concentrator/.test(n)) return 'gateway';
-  if (/rtu/.test(n)) return 'rtu';
+  if (/gateway|concentrator|rtu/.test(n)) return 'gateway';   // RTU = Gateway + Concentrator: một nhóm, một tab
   if (/sensor|thermo|tilt|lux|immer|temperature/.test(n)) return 'sensor';
   if (/meter/.test(n)) return 'meter';
   if (/camera/.test(n)) return 'camera';
