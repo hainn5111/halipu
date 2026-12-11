@@ -18,3 +18,13 @@ describe('applyEvent', () => {
     expect(Object.keys(s).sort()).toEqual(['A', 'B']);
   });
 });
+
+describe('applyPacket', () => {
+  it('giữ gói mới nhất theo loại khung, không đụng dữ liệu cũ', async () => {
+    const { applyPacket } = await import('./liveState');
+    let s = applyPacket({}, { deviceId: 'U', key: 'lampControl/data', data: { a: 1 } }, 10);
+    s = applyPacket(s, { deviceId: 'U', key: 'lampControl/status', data: { b: 2 } }, 20);
+    s = applyPacket(s, { deviceId: 'U', key: 'lampControl/data', data: { a: 3 } }, 30);
+    expect(s.U.packets).toEqual({ 'lampControl/data': { at: 30, data: { a: 3 } }, 'lampControl/status': { at: 20, data: { b: 2 } } });
+  });
+});

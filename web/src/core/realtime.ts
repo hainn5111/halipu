@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import { loginVariants, parseFrame, sessionReply } from '../adapters/fonda/realtime';
-import { applyEvent, type LcuLive } from './liveState';
+import { loginVariants, parseFrame, parsePackets, sessionReply } from '../adapters/fonda/realtime';
+import { applyEvent, applyPacket, type LcuLive } from './liveState';
 import { getToken, getUser } from './api';
 import { config, wsUrlOf } from './config';
 
@@ -41,8 +41,8 @@ export const useRealtime = create<RtState>((set, get) => {
         if (vi + 1 < variants.length) { vi++; sock.send(JSON.stringify(variants[vi])); set({ message: `401 → thử đăng nhập dạng #${vi + 1}` }); }
         else set({ status: 'error', message: 'Đã kết nối nhưng mọi dạng đăng nhập đều bị 401' });
       }
-      const events = parseFrame(m);
-      set(s => ({ frames: s.frames + 1, byLcu: events.reduce((acc, e) => applyEvent(acc, e), s.byLcu) }));
+      const events = parseFrame(m), packets = parsePackets(m);
+      set(s => ({ frames: s.frames + 1, byLcu: packets.reduce((acc, p) => applyPacket(acc, p), events.reduce((acc, e) => applyEvent(acc, e), s.byLcu)) }));
     };
     sock.onerror = () => set({ status: 'error', message: `Lỗi WebSocket tới ${url} (Insecure content chưa bật? cổng bị chặn?)` });
     sock.onclose = ev => {

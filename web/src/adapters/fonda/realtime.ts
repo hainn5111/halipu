@@ -39,6 +39,19 @@ export function parseFrame(m: unknown): RtEvent[] {
   return out;
 }
 
+/** Gói tin THÔ của một thiết bị (giữ nguyên mọi trường để hiển thị đầy đủ). Chỉ các khung liên quan LCU; khung không có deviceId bị bỏ.
+ *  `deviceId` trong khung thật là UID 12 ký tự hex của LCU (đã bắt: lampControl/data deviceId "035022540635"), không phải lcuId 32 ký tự. */
+export const PACKET_KEYS = /^(lampControl\/(status|data|unicastStatus)|lcu\/(status|queryTime))$/;
+export interface Packet { deviceId: string; key: string; data: Rec }
+export function parsePackets(m: unknown): Packet[] {
+  if (!isRec(m)) return [];
+  const inner = isRec(m.data) && m.data.cmd ? m.data : m, key = frameKey(m);
+  if (!PACKET_KEYS.test(key)) return [];
+  const out: Packet[] = [];
+  for (const it of asList(inner.data)) if (isRec(it) && it.deviceId != null && String(it.deviceId)) out.push({ deviceId: String(it.deviceId), key, data: it });
+  return out;
+}
+
 /** Các dạng khung đăng nhập WebSocket (docs 08 §4 và 11 §2 khác nhau): thử lần lượt tới khi hết 401. */
 export function loginVariants(token: string, user: string): Rec[] {
   return [

@@ -88,9 +88,13 @@ export async function loadDetail(l: Lcu): Promise<Partial<Lcu>> {
   return { ...(validGeo(g) ? { lat: g.lat, lng: g.lng } : {}), ratedPower: ratedPowerOf(d) };
 }
 
-export async function lightStatus(l: Lcu, num: number): Promise<LightStatus | null> {
+/** Bản ghi THÔ của lcuLight/queryLcuLightByLcuIdAndNum (mọi trường: lcuLightId, onNum, offNum, runTime…). */
+export async function lightRaw(l: Lcu, num: number): Promise<Record<string, unknown> | null> {
   const d = await call('POST', 'lcuLight/queryLcuLightByLcuIdAndNum', { projectId: l.projectId, body: { lcuId: l.lcuId, num, projectId: l.projectId } });
-  return mapLight(d);
+  return d && typeof d === 'object' && !Array.isArray(d) ? (d as Record<string, unknown>) : null;
+}
+export async function lightStatus(l: Lcu, num: number): Promise<LightStatus | null> {
+  return mapLight(await lightRaw(l, num));
 }
 
 /** Lịch sử đo từ server (payload bắt từ web gốc: startDate/endDate là epoch ms). Mới nhất trước. */
@@ -101,10 +105,18 @@ export async function trend(l: Lcu, days: number, ctype = 53): Promise<Measureme
 }
 
 /** Lệnh điều khiển đơn (docs/08 §2). projectId nằm trong body, không đặt header. */
-export async function unicast(cmd: LampCommand | 'queryStatus', l: Lcu, num: number, dimming?: number): Promise<unknown> {
+export async function unicast(cmd: LampCommand | 'queryStatus' | 'queryData', l: Lcu, num: number, dimming?: number): Promise<unknown> {
   const body: Record<string, unknown> = { luid: l.uid, num, projectId: l.projectId };
   if (cmd === 'dimming') body.dimming = dimming;
   return call('POST', `lampControl/unicast/${cmd}`, { body });
+}
+
+/** Lệnh HỎI thiết bị (queryStatus / queryData / queryTime). Server trả `data: null`; kết quả về SAU vài giây qua WebSocket (lampControl/data, lampControl/status,
+ *  lampControl/unicastStatus, lcu/queryTime) — đã bắt thật 2026-12-11. Vẫn là lệnh gửi xuống đèn thật. */
+export type LcuQuery = 'queryStatus' | 'queryData' | 'queryTime';
+export async function queryLcu(kind: LcuQuery, l: Lcu, num: number): Promise<unknown> {
+  if (kind === 'queryTime') return call('POST', 'deviceControl/queryTime', { projectId: l.projectId, body: { deviceId: l.uid, deviceTypeValue: 2 } });
+  return unicast(kind, l, num);
 }
 
 /** Mọi loại thiết bị của dự án (chỉ đọc; API 'WithUid' chỉ trả vài loại nên không dùng). */
