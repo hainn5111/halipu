@@ -1,11 +1,11 @@
 // Nguồn dữ liệu Fonda. Giao diện (features/) chỉ gọi các hàm này và nhận kiểu của mình; đổi backend = viết adapter khác cùng chữ ký.
 import { call } from '../../core/api';
 import { config, parseProjectIds } from '../../core/config';
-import type { RtuLcu, PoleLinks, DeviceItem, DeviceModel, DeviceType, LampCommand, LightStatus, Lcu, Measurement } from '../../core/types';
+import type { PoleLinks, DeviceItem, DeviceModel, DeviceType, LampCommand, LightStatus, Lcu, Measurement } from '../../core/types';
 import { WRITE_ENABLED } from '../../core/flags';
 import { lcuDeleteBody, supplyLinkBody, deviceIdsBody, rtuLinkBody, kmDetectSaveBody, meterSaveBody, rtuSaveBody, smartBoxSaveBody, modelCloneBody, modelUpdateBody, modelIdsBody, poleTypeSaveBody, poleTypeUpdateBody, poleTypeIdsBody, type PoleTypeIn, type ProtoIn, lcuIdsBody, lcuModelCreateBody, lcuSaveBody, modelCreateBody, poleIdsBody, poleUpdateBody, type GroupInput } from './writeBodies';
 import { fetchPages } from './paging';
-import { lcuSlotCount, mapLcuLamps, mapPoleLinks, mapRtuLcus, mapTypeProtocols, mapFunctions, mapPoleTypes, mapDictionary, type DictItem, type PoleType, mapModels, mapDeviceRow, mapDeviceTypes, mapLight, mapListRow, mapPageRow, mapTrend, mergeLcus, applyGeo, pickGeo, ratedPowerOf, validGeo, type LcuRow } from './mappers';
+import { lcuSlotCount, mapLcuLamps, mapPoleLinks, devicesOfRtu, mapTypeProtocols, mapFunctions, mapPoleTypes, mapDictionary, type DictItem, type PoleType, mapModels, mapDeviceRow, mapDeviceTypes, mapLight, mapListRow, mapPageRow, mapTrend, mergeLcus, applyGeo, pickGeo, ratedPowerOf, validGeo, type LcuRow } from './mappers';
 
 const PID_KEY = 'pid';
 
@@ -282,8 +282,18 @@ export { lcuDeleteBody, supplyLinkBody };
 export const sendLcuDeleteBody = (projectId: string, body: Record<string, unknown>) => { assertWrite(); return call('POST', 'lcuActor/delete', { projectId, body }); };
 export const sendLcuDelete = (projectId: string, lcuId: string) => { assertWrite(); return call('POST', 'lcuActor/delete', { projectId, body: lcuDeleteBody([lcuId]) }); };
 
-/** LCU đang gắn vào một RTU (chỉ đọc; lcuRoute/queryLcuByRtuId, phân trang hết). */
-export async function rtuLcus(projectId: string, rtuId: string): Promise<RtuLcu[]> {
-  const rows = await fetchPages<Record<string, unknown>>(current => call('POST', 'lcuRoute/queryLcuByRtuId', { projectId, body: { projectId, current, size: 100, rtuId } }));
-  return mapRtuLcus(rows);
+/** Loại thiết bị có thể gắn vào RTU (giống Cấu hình › Liên kết RTU): LCU, công tơ, switch. */
+export const RTU_CHILD_KINDS = [{ type: 2, label: 'LCU' }, { type: 1, label: 'Công tơ' }, { type: 9, label: 'Switch and detection' }];
+const childCache = new Map<string, Promise<DeviceItem[]>>();   // đọc cả loại một lần, bấm RTU khác không tải lại
+function childrenOfType(projectId: string, type: number): Promise<DeviceItem[]> {
+  const k = `${projectId}:${type}`; let p = childCache.get(k);
+  if (!p) { p = listDevices(projectId, type).catch(e => { childCache.delete(k); throw e; }); childCache.set(k, p); }
+  return p;
+}
+/** Thiết bị đang gắn vào một RTU, theo loại (chỉ đọc; nhóm theo `rtuId` của device/queryDevicePage). */
+export async function rtuChildren(projectId: string, rtuId: string): Promise<Array<{ label: string; items: DeviceItem[] }>> {
+  const types = await listDeviceTypes(projectId), has = (v: number) => types.some(t => t.value === v);
+  const out: Array<{ label: string; items: DeviceItem[] }> = [];
+  for (const k of RTU_CHILD_KINDS) if (has(k.type)) out.push({ label: k.label, items: devicesOfRtu(await childrenOfType(projectId, k.type), rtuId) });
+  return out;
 }

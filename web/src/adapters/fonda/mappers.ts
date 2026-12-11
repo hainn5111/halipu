@@ -1,5 +1,5 @@
 // Hàm THUẦN chuyển DTO Fonda → kiểu của mình. Mọi đặc thù của Fonda (tên trường, epoch ms, danh sách LCU từ 2 API…) nằm ở đây.
-import type { RtuLcu, Lcu, PoleLamp, PoleGroup, PoleLinks, ConfigEntry, DeviceItem, DeviceModel, DeviceType, LightStatus, Measurement } from '../../core/types';
+import type { Lcu, PoleLamp, PoleGroup, PoleLinks, ConfigEntry, DeviceItem, DeviceModel, DeviceType, LightStatus, Measurement } from '../../core/types';
 
 type Rec = Record<string, unknown>;
 const num = (v: unknown): number | undefined => { const x = typeof v === 'number' ? v : parseFloat(String(v ?? '')); return Number.isFinite(x) ? x : undefined; };
@@ -236,15 +236,7 @@ export function toCsv(cols: string[], rows: Array<Array<unknown>>): string {
   return '﻿' + [cols.map(q).join(','), ...rows.map(r => r.map(q).join(','))].join('\n');
 }
 
-/** lcuRoute/queryLcuByRtuId → các LCU gắn vào RTU (bỏ hàng không có id/uid). Toạ độ (0,0) coi như chưa có. */
-export function mapRtuLcus(rows: unknown): RtuLcu[] {
-  if (!Array.isArray(rows)) return [];
-  const out: RtuLcu[] = [];
-  for (const x of rows) {
-    if (!x || typeof x !== 'object') continue;
-    const r = x as Rec, id = str(r.deviceId), uid = str(r.uid); if (!id && !uid) continue;
-    const g = { lat: num(r.lat) as number, lng: num(r.lng) as number };
-    out.push({ id, uid, name: str(r.deviceName), model: str(r.deviceModelName), address: str(r.geographicAddress), ...(validGeo(g) ? g : {}) });
-  }
-  return out;
+/** Thiết bị gắn vào RTU: bản ghi device/queryDevicePage có `rtuId` = deviceId của RTU (cách Cấu hình › Liên kết RTU đã dùng và chạy được). */
+export function devicesOfRtu(items: DeviceItem[], rtuId: string): DeviceItem[] {
+  return rtuId ? items.filter(d => d.raw.rtuId === rtuId) : [];
 }

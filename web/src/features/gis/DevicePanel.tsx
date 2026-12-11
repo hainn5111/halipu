@@ -1,23 +1,23 @@
 import { useEffect, useState } from 'react';
-import { listModels, poleLinks, rtuLcus } from '../../adapters/fonda';
-import type { PoleLinks, RtuLcu } from '../../core/types';
+import { listModels, poleLinks, rtuChildren } from '../../adapters/fonda';
+import type { DeviceItem, PoleLinks } from '../../core/types';
 import type { MapDevice, MapKind } from './mapDevices';
 
 // Khung thông tin (chỉ ĐỌC, không có lệnh điều khiển) cho cột đèn / RTU được bấm trên bản đồ.
 // Cột: thông tin cột + những gì đang gắn trên cột (LCU/đèn theo kênh, thiết bị khác). RTU: thông tin thiết bị + toàn bộ trường API.
 const show = (v: unknown) => (v === undefined || v === null || v === '' ? '–' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
-export default function DevicePanel({ d, kind, onClose, onPickLcu }: { d: MapDevice; kind: MapKind; onClose: () => void; onPickLcu?: (l: RtuLcu) => void }) {
+export default function DevicePanel({ d, kind, onClose, onPickLcu }: { d: MapDevice; kind: MapKind; onClose: () => void; onPickLcu?: (l: DeviceItem) => void }) {
   const [links, setLinks] = useState<PoleLinks | null>(null);
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const [rawOpen, setRawOpen] = useState(false);
-  const [lcus, setLcus] = useState<RtuLcu[] | null>(null), [lcuErr, setLcuErr] = useState('');
+  const [kids, setKids] = useState<Array<{ label: string; items: DeviceItem[] }> | null>(null), [kidErr, setKidErr] = useState('');
 
   useEffect(() => {
-    setLinks(null); setErr(''); setRawOpen(false); setLcus(null); setLcuErr('');
+    setLinks(null); setErr(''); setRawOpen(false); setKids(null); setKidErr('');
     if (kind === 'rtu') {
       let live = true;
-      rtuLcus(d.pid, d.id).then(r => { if (live) setLcus(r); }).catch(e => { if (live) setLcuErr((e as Error).message); });
+      rtuChildren(d.pid, d.id).then(r => { if (live) setKids(r); }).catch(e => { if (live) setKidErr((e as Error).message); });
       return () => { live = false; };
     }
     let live = true; setBusy(true);
@@ -51,15 +51,18 @@ export default function DevicePanel({ d, kind, onClose, onPickLcu }: { d: MapDev
         {links?.others.map(o => <div key={o.kind} className="res"><b>{o.kind}:</b> {o.items.map(x => x.name).join(', ')}</div>)}
       </>}
       {kind === 'rtu' && <>
-        <h3>LCU thuộc RTU{lcus ? ` (${lcus.length})` : ''}</h3>
-        {!lcus && !lcuErr && <div className="res">Waiting....</div>}
-        {lcuErr && <div className="res bad">{lcuErr}</div>}
-        {lcus && !lcus.length && <div className="res">RTU chưa có LCU nào.</div>}
-        <div className="scroll" style={{ maxHeight: 260 }}>{lcus?.map(l => (
-          <div key={l.id || l.uid} className="it" onClick={() => onPickLcu?.(l)} title="Mở khung LCU trên bản đồ">
-            <b>{l.name || l.uid}</b><small>{l.uid}{l.model ? ` · ${l.model}` : ''}{l.lat === undefined ? ' · chưa có toạ độ' : ''}</small>
-          </div>
-        ))}</div>
+        <h3>Thiết bị gắn vào RTU</h3>
+        {!kids && !kidErr && <div className="res">Waiting.... (lần đầu đọc cả danh sách LCU/công tơ nên hơi lâu)</div>}
+        {kidErr && <div className="res bad">{kidErr}</div>}
+        {kids && !kids.some(k => k.items.length) && <div className="res">Không có LCU/công tơ/switch nào có rtuId trỏ tới RTU này.</div>}
+        {kids?.filter(k => k.items.length).map(k => <div key={k.label}>
+          <div className="res"><b>{k.label} ({k.items.length})</b></div>
+          <div className="scroll" style={{ maxHeight: 220 }}>{k.items.map(l => (
+            <div key={l.id || l.uid} className="it" onClick={k.label === 'LCU' ? () => onPickLcu?.(l) : undefined} title={k.label === 'LCU' ? 'Mở khung LCU trên bản đồ' : undefined}>
+              <b>{l.name || l.uid}</b><small>{l.uid}{l.model ? ` · ${l.model}` : ''}</small>
+            </div>
+          ))}</div>
+        </div>)}
       </>}
       <h3>Dữ liệu gốc</h3>
       <div className="c"><button className="b" onClick={() => setRawOpen(o => !o)}>{rawOpen ? '▾' : '▸'} Toàn bộ trường API</button></div>

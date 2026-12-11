@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lcuSpec, channelRows, lcuSlotCount, mapLcuLamps, mapPoleLinks, categoryOf, configEntries, mapModels, mapTypeProtocols, mapFunctions, safeJson, mapPoleTypes, mapDictionary, mapDeviceRow, mapDeviceTypes, mapLight, mapListRow, mapPageRow, mapTrend, mergeLcus, pickGeo, ratedPowerOf, toCsv, validGeo } from './mappers';
-import { applyGeo, mapRtuLcus } from './mappers';
+import { applyGeo, devicesOfRtu } from './mappers';
 import { fetchPages } from './paging';
 
 describe('pickGeo / validGeo', () => {
@@ -186,11 +186,8 @@ describe('fetchPages', () => {
   });
 });
 
-describe('mapRtuLcus', () => {
-  it('đọc LCU của RTU, bỏ hàng thiếu id/uid và toạ độ (0,0)', () => {
-    const r = mapRtuLcus([{ deviceId: 'a', uid: 'U1', deviceName: 'L1', deviceModelName: 'M', geographicAddress: 'X', lat: 10, lng: 106 }, { deviceId: 'b', uid: 'U2', lat: 0, lng: 0 }, {}, null]);
-    expect(r.map(x => x.id)).toEqual(['a', 'b']);
-    expect(r[0].lat).toBe(10); expect(r[1].lat).toBeUndefined();
-  });
-  it('không phải mảng → rỗng', () => expect(mapRtuLcus(undefined)).toEqual([]));
+describe('devicesOfRtu', () => {
+  const d = (id: string, rtuId?: unknown) => ({ id, uid: '', name: id, code: '', typeValue: 2, model: '', address: '', raw: { rtuId } }) as never;
+  it('chỉ giữ thiết bị có rtuId trùng', () => expect(devicesOfRtu([d('a', 'R1'), d('b', 'R2'), d('c'), d('e', null)], 'R1').map(x => x.id)).toEqual(['a']));
+  it('rtuId rỗng → không có gì (tránh khớp thiết bị chưa gắn)', () => expect(devicesOfRtu([d('a'), d('b', '')], '')).toEqual([]));
 });
