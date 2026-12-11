@@ -7,6 +7,14 @@ import type { MapDevice, MapKind } from './mapDevices';
 // Cột: thông tin cột + những gì đang gắn trên cột (LCU/đèn theo kênh, thiết bị khác). RTU: thông tin thiết bị + toàn bộ trường API.
 const show = (v: unknown) => (v === undefined || v === null || v === '' ? '–' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
+// Bộ nhớ đệm theo phiên: bấm lại cột/RTU đã xem thì hiện ngay, không gọi lại API (hết hạn sau 10 phút; lỗi không được nhớ).
+const TTL = 10 * 60 * 1000;
+const memo = new Map<string, { t: number; v: unknown }>();
+const fromMemo = <T,>(k: string): T | undefined => { const e = memo.get(k); return e && Date.now() - e.t < TTL ? (e.v as T) : undefined; };
+const toMemo = (k: string, v: unknown) => { memo.set(k, { t: Date.now(), v }); };
+const modelNames = new Map<string, Promise<Map<string, string>>>();   // tên model theo dự án: đọc 1 lần cho mọi cột
+const namesOf = (pid: string) => { let p = modelNames.get(pid); if (!p) { p = listModels(pid).then(ms => new Map(ms.map(m => [m.id, m.name]))); p.catch(() => modelNames.delete(pid)); modelNames.set(pid, p); } return p; };
+
 export default function DevicePanel({ d, kind, onClose, onPickLcu, onLcus }: { d: MapDevice; kind: MapKind; onClose: () => void; onPickLcu?: (l: DeviceItem) => void; onLcus?: (l: DeviceItem[]) => void }) {
   const [links, setLinks] = useState<PoleLinks | null>(null);
   const [busy, setBusy] = useState(false), [err, setErr] = useState('');
@@ -15,15 +23,19 @@ export default function DevicePanel({ d, kind, onClose, onPickLcu, onLcus }: { d
 
   useEffect(() => {
     setLinks(null); setErr(''); setRawOpen(false); setLcus(null); setLcuErr(''); onLcus?.([]);
+    const key = `${kind}:${d.pid}:${d.id}`;
     if (kind === 'rtu') {
+      const hit = fromMemo<DeviceItem[]>(key); if (hit) { setLcus(hit); onLcus?.(hit); return; }
       let live = true;
-      rtuLcus(d.pid, d.id).then(r => { if (live) { setLcus(r); onLcus?.(r); } }).catch(e => { if (live) setLcuErr((e as Error).message); });
+      rtuLcus(d.pid, d.id).then(r => { toMemo(key, r); if (live) { setLcus(r); onLcus?.(r); } }).catch(e => { if (live) setLcuErr((e as Error).message); });
       return () => { live = false; };
     }
+    const hit = fromMemo<PoleLinks>(key); if (hit) { setLinks(hit); return; }
     let live = true; setBusy(true);
     (async () => {
-      const ms = new Map((await listModels(d.pid)).map(m => [m.id, m.name]));
+      const ms = await namesOf(d.pid);
       const r = await poleLinks(d.pid, d.id, id => ms.get(id) || id);
+      toMemo(key, r);
       if (live) setLinks(r);
     })().catch(e => { if (live) setErr((e as Error).message); }).finally(() => { if (live) setBusy(false); });
     return () => { live = false; };
